@@ -146,3 +146,129 @@ uint8_t rom_loader_gb_read(struct gb_s *gb, const uint_fast32_t address)
 
     return rom_loader_read_byte(loader, address);
 }
+
+//convert ROM size header code into bytes.
+static uint32_t get_rom_size(uint8_t code)
+{
+    if (code <= 8)
+    {
+        return 32768u << code;
+    }
+    switch (code)
+    {
+        case 0x52: return 72u * 16384u;
+        case 0x53: return 80u * 16384u;
+        case 0x54: return 96u * 16384u;
+        default:   return 0;
+    }
+}
+//Convert RAM size header code into bytes.
+static uint32_t get_ram_size(uint8_t code)
+{
+    switch (code)
+    {
+        case 0x00: return 0;
+        case 0x01: return 0;       
+        case 0x02: return 8u * 1024u;
+        case 0x03: return 32u * 1024u;
+        case 0x04: return 128u * 1024u;
+        case 0x05: return 64u * 1024u;
+        default:  return 0;
+    }
+}
+
+//read and interpret Game Boy cartridge header
+FRESULT rom_loader_read_header(rom_loader_t *loader,gb_cartridge_header_t *header)
+{
+    if (loader == NULL ||header == NULL|| !loader->is_open)
+    {
+        return FR_INVALID_PARAMETER;
+    }
+    memset(header, 0, sizeof(*header));
+
+    //all header fields are within this 512-byte cache block
+    loader->io_error =false;
+
+    //read Game Boy Color compatibility flag
+    header->cgb_flag= rom_loader_read_byte(loader, 0x0143);
+
+    //read game title
+    //CGB cartridges use final title bytes for manufacturer code
+    uint8_t title_length =(header->cgb_flag == 0x80|| header->cgb_flag ==0xC0)? 11 : 16;
+
+    for (uint8_t i = 0; i < title_length; i++)
+    {
+        uint8_t character =rom_loader_read_byte(loader, 0x0134 + i);
+
+        if (character = 0)
+        {
+            break;
+        }
+        //only accept printable ASCII characters
+        if (character < 0x20 || character > 0x7E)
+        {
+            break;
+        }
+        header->title[i] = (char)character;
+    }
+
+    header->title[16]= '\0';
+
+    //manufacturer code, mostly for newer cartridges
+    if (header->cgb_flag == 0x80 || header->cgb_flag ==0xC0)
+    {
+        for (uint8_t i = 0; i < 4; i++)
+        {
+            uint8_t character =rom_loader_read_byte(loader,0x013F + i);
+
+            if (character < 0x20 || character > 0x7E)
+            {
+                break;
+            }
+            header->manufacturer[i]= (char)character;
+        }
+    }
+
+    header->manufacturer[4] = '\0';
+
+    //read remaining cartridge info
+    header->sgb_flag =rom_loader_read_byte(loader, 0x0146);
+
+    header->cartridge_type =rom_loader_read_byte(loader, 0x0147);
+
+    header->rom_size_code =rom_loader_read_byte(loader, 0x0148);
+    header->ram_size_code = rom_loader_read_byte(loader, 0x0149);
+
+    header->rom_version=rom_loader_read_byte(loader, 0x014C);
+
+    header->header_checksum =  rom_loader_read_byte(loader, 0x014D);
+
+    uint8_t checksum_high =rom_loader_read_byte(loader, 0x014E);
+    uint8_t checksum_low= rom_loader_read_byte(loader, 0x014F);
+
+    header->global_checksum = ((uint16_t)checksum_high << 8) | checksum_low;
+
+    //convert size codes into actual byte counts
+    header->expected_rom_size =get_rom_size(header->rom_size_code);
+    header->ram_size = get_ram_size(header->ram_size_code);
+
+    header->actual_rom_size = (uint32_t)loader->rom_size;
+
+    //calc header checksum.
+    uint8_t checksum =0;
+
+    for (uint16_t address = 0x0134; address <= 0x014C;address++)
+    {
+        checksum = checksum- rom_loader_read_byte(loader, address)- 1;
+    }
+
+    header->calculated_checksum = checksum;
+    header->checksum_valid = (checksum == header->header_checksum);
+
+    //check whether any SD/FatFs reads failed
+    if (loader->io_error)
+    {
+        return FR_DISK_ERR;
+    }
+    return FR_OK;
+}
