@@ -93,28 +93,39 @@ Only the squares that change (new head, old tail, food) are redrawn each step, s
 
 ```text
 firmware/
-├── include/
+├── include/               all headers live here
 │   ├── audio.h
 │   ├── buttons.h
 │   ├── display.h
-│   ├── game.h
+│   ├── game.h             game_input_t + game_init / update / draw
 │   ├── gyro.h
 │   ├── haptic.h
 │   ├── joystick.h
-│   ├── pins.h
-│   ├── sdcard.h
-│   └── snake.h        (planned)
+│   ├── menu.h
+│   ├── pins.h             every pin number (matches the KiCad schematic)
+│   ├── snake.h
+│   ├── chardisp.h         (old lab file, unused)
+│   └── queue.h            (old lab file, unused)
 ├── src/
+│   ├── main.c             currently the gyro test program
+│   ├── app/
+│   │   ├── game.c         game table + MENU <-> PLAYING screens
+│   │   └── menu.c         game picker
+│   ├── games/
+│   │   └── snake/
+│   │       └── snake.c
+│   ├── drivers/
+│   │   └── display/
+│   │       └── display.c  ILI9341: fill, rect, text
 │   ├── audio.c
 │   ├── buttons.c
-│   ├── display.c
-│   ├── game.c
 │   ├── gyro.c
 │   ├── haptic.c
 │   ├── joystick.c
-│   ├── main.c
-│   ├── sdcard.c
-│   └── snake.c        (planned)
+│   ├── sd/
+│   │   ├── sd_card.c/.h   SD card over SPI
+│   │   └── fatfs/         FatFs R0.15 + diskio.c glue
+│   └── game_library/      scan the card for games (header only so far)
 └── platformio.ini
 ```
 
