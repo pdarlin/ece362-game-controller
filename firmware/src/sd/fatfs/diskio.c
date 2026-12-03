@@ -96,11 +96,7 @@ DRESULT disk_write(
 }
 
 
-DRESULT disk_ioctl(
-    BYTE pdrv,
-    BYTE cmd,
-    void *buff
-)
+DRESULT disk_ioctl(BYTE pdrv,BYTE cmd,void *buff)
 {
     if (pdrv != 0)
         return RES_PARERR;
@@ -138,7 +134,7 @@ DRESULT disk_ioctl(
 
         case CTRL_TRIM:
             // No trim operation is implemented by our SD driver.
-            return RES_OK;
+            return RES_PARERR; //changed from RES_OK
 
         default:
             return RES_PARERR;

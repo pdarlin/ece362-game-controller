@@ -232,8 +232,9 @@ sd_status_t sd_card_init(void)
 
     //config chip select
     gpio_init(SD_PIN_CS);
+    gpio_put(SD_PIN_CS,1);
     gpio_set_dir(SD_PIN_CS, GPIO_OUT);
-    sd_deselect();
+    
 
     //atleast 80 clock cycles w/ CS high
     for (int i = 0; i< 10; i++) {

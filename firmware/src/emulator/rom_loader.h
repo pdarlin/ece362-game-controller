@@ -6,7 +6,7 @@
 #include <stdbool.h>
 
 #include "../sd/fatfs/ff.h"
-#include "peanut_gb.h"
+struct gb_s;
 
 #define ROM_CACHE_SIZE 512
 

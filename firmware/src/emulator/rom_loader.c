@@ -200,7 +200,7 @@ FRESULT rom_loader_read_header(rom_loader_t *loader,gb_cartridge_header_t *heade
     {
         uint8_t character =rom_loader_read_byte(loader, 0x0134 + i);
 
-        if (character = 0)
+        if (character == 0)
         {
             break;
         }
