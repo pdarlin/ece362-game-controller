@@ -6,7 +6,7 @@
 #include <stdbool.h>
 
 #include "../sd/fatfs/ff.h"
-
+#include "../emulator/rom_loader.h"
 // Maximum # of games stored in memory.
 #define GAME_LIBRARY_MAX_GAMES 32
 
@@ -19,6 +19,7 @@ typedef struct
 {
     char name[GAME_NAME_MAX];
     char directory[GAME_PATH_MAX];
+    gb_cartridge_header_t cartridge;
 } game_info_t;
 
 //Game library functions.
