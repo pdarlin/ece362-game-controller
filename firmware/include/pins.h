@@ -3,7 +3,7 @@
 #define PINS_H
 
 // ========================================
-// MPU-9250 Motion Sensor (I2C0, 4.7k pull-ups on board)
+// MPU-9250 Motion Sensor (I2C0, breakout board on header J8, AD0 low = 0x68)
 // ========================================
 #define MPU_SDA_PIN         36
 #define MPU_SCL_PIN         37
