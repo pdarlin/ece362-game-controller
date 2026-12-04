@@ -24,6 +24,7 @@
 #define REG_CONFIG        0x1A
 #define REG_GYRO_CONFIG   0x1B
 #define REG_ACCEL_CONFIG  0x1C
+#define REG_ACCEL_CONFIG2 0x1D     // MPU-9250/6500 only: accelerometer low-pass filter
 #define REG_ACCEL_XOUT_H  0x3B     // start of 14-byte block: accel(6) temp(2) gyro(6)
 #define REG_PWR_MGMT_1    0x6B
 #define REG_WHO_AM_I      0x75
@@ -49,17 +50,6 @@
 #define TILT_RIGHT_SIGN     1      // -1 if tilting the right side down shows LEFT
 #define TILT_FORWARD_SIGN   1      // -1 if tilting forward (away from you) shows DOWN
  
-//Shared state (extern'd in gyro.h)
-gyro_data_t gyro;                         // latest sensor values and tilt
-volatile int8_t stick_left_right   = 0;   // -127..127, what the game should use
-volatile int8_t stick_forward_back = 0;   // -127..127
- 
-//Private state
-static float rate_x_offset_dps, rate_y_offset_dps, rate_z_offset_dps;  // gyro error measured while still
-static float level_roll_deg, level_pitch_deg;          // the "level plane" captured at startup
-static float filtered_roll_deg, filtered_pitch_deg;    // filtered absolute angles
-static uint64_t last_read_time_us;                     // when gyro_read last ran
-
 //Shared state (extern'd in gyro.h)
 gyro_data_t gyro;                         // latest sensor values and tilt
 volatile int8_t stick_left_right   = 0;   // -127..127, + = right side down
@@ -122,6 +112,11 @@ static void accel_angles(float accel_x_g, float accel_y_g, float accel_z_g, floa
 //Setup the GY-521
 bool gyro_set(void)
 {
+    //start from "not working" so a failed setup can't look like a good one
+    gyro_configured = false;
+    missed_reads    = 0;
+    gyro.tilt_dir   = DIR_NONE;
+
     //set pins
     i2c_init(GYRO_I2C, GYRO_I2C_HZ);
     gpio_set_function(GYRO_SDA_PIN, GPIO_FUNC_I2C);
@@ -138,7 +133,10 @@ bool gyro_set(void)
         return false;
     }
  
-    if (who_am_i != 0x68 && who_am_i != 0x71)   // 0x68 = MPU-6050, 0x71 = MPU-9250
+    //0x68 = MPU-6050, 0x71 = MPU-9250, 0x73 = MPU-9255, 0x70 = MPU-6500 (all use the same registers here)
+    bool is_9250_family = (who_am_i == 0x71 || who_am_i == 0x73 || who_am_i == 0x70);
+
+    if (who_am_i != 0x68 && !is_9250_family)
     {
         printf("GY-521: WHO_AM_I = 0x%02X (expected 0x68 or 0x71, may be a clone chip)\n", who_am_i);
     }
@@ -151,6 +149,15 @@ bool gyro_set(void)
     mpu_write(REG_SMPLRT_DIV, 9);       // 1 kHz / (1 + 9) = 100 Hz sample rate
     mpu_write(REG_GYRO_CONFIG, 0x00);   // +-250 deg/s
     mpu_write(REG_ACCEL_CONFIG, 0x00);  // +-2 g
+
+    //On the MPU-9250, REG_CONFIG only filters the gyro. The accelerometer has its own
+    //filter that is OFF by default, so turn it on (~45 Hz) to keep the tilt from jittering.
+    //(The MPU-6050 doesn't have this register, so only write it on the 9250 family.)
+    if (is_9250_family)
+    {
+        mpu_write(REG_ACCEL_CONFIG2, 0x03);
+    }
+
     sleep_ms(50);
  
     //set plane
