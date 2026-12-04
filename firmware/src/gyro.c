@@ -44,6 +44,13 @@
 #define STICK_MAX           127    // largest stick value in either direction
 #define MAX_MISSED_READS    10     // this many failed reads in a row = gyro unplugged
 
+//Steering sensitivity (smaller = more sensitive). Was ~16 degrees before.
+#define GYRO_TURN_DEG          8.0f   // tilt past this many degrees = turn that way
+#define GYRO_RELEASE_FRACTION  0.6f   // must drop under 60% of that (~5 deg) to let go
+#define GYRO_SWITCH_DEG        4.0f   // a new direction must beat the old one by this much
+#define GYRO_MIN_TURN_DEG      3.0f   // gyro_set_turn_angle won't go lower (noise starts here)
+#define GYRO_MAX_TURN_DEG      30.0f
+
 //Which way is which (depends on how the GY-521 is mounted in the controller).
 //Turn on GYRO_DEBUG, tilt the board, and fix these until the printed direction matches.
 #define TILT_SWAP_AXES      0      // 1 if tilting forward shows up as LEFT/RIGHT
@@ -54,6 +61,7 @@
 gyro_data_t gyro;                         // latest sensor values and tilt
 volatile int8_t stick_left_right   = 0;   // -127..127, + = right side down
 volatile int8_t stick_forward_back = 0;   // -127..127, + = tilted forward
+volatile float gyro_turn_deg = GYRO_TURN_DEG;   // live steering threshold, change with gyro_set_turn_angle()
 
 //Private state
 static float rate_x_offset_dps, rate_y_offset_dps, rate_z_offset_dps;  // gyro error measured while still
@@ -277,6 +285,56 @@ static int8_t tilt_to_stick(float tilt_deg)
     return (int8_t)(tilt_deg < 0 ? -stick_value : stick_value);
 }
  
+//helper: tilt angles -> one direction, same idea as the joystick's D-pad
+//(+right = right side down, +forward = tilted away from you)
+static direction_t tilt_to_direction(direction_t current, float right_deg, float forward_deg)
+{
+    float turn_deg    = gyro_turn_deg;
+    float release_deg = turn_deg * GYRO_RELEASE_FRACTION;
+
+    //strongest tilt right now
+    direction_t strongest;
+    float strongest_deg;
+
+    if (fabsf(right_deg) >= fabsf(forward_deg))
+    {
+        strongest     = (right_deg > 0) ? DIR_RIGHT : DIR_LEFT;
+        strongest_deg = fabsf(right_deg);
+    }
+    else
+    {
+        strongest     = (forward_deg > 0) ? DIR_UP : DIR_DOWN;
+        strongest_deg = fabsf(forward_deg);
+    }
+
+    //how far it's still tilted the way we're already going
+    float current_deg = 0.0f;
+
+    switch (current)
+    {
+        case DIR_UP:    current_deg =  forward_deg; break;
+        case DIR_DOWN:  current_deg = -forward_deg; break;
+        case DIR_RIGHT: current_deg =  right_deg;   break;
+        case DIR_LEFT:  current_deg = -right_deg;   break;
+        default:        break;
+    }
+
+    if (current != DIR_NONE && current_deg >= release_deg)
+    {
+        //still tilted this way: only switch if another way is clearly stronger
+        if (strongest != current &&
+            strongest_deg >= turn_deg &&
+            strongest_deg >= current_deg + GYRO_SWITCH_DEG)
+        {
+            return strongest;
+        }
+
+        return current;
+    }
+
+    return (strongest_deg >= turn_deg) ? strongest : DIR_NONE;
+}
+
 //React to any changes and send information out
 void gyro_react(void)
 {
@@ -294,8 +352,21 @@ void gyro_react(void)
     //forward or back
     stick_forward_back = (int8_t)(tilt_to_stick(forward_tilt_deg) * TILT_FORWARD_SIGN);
 
-    //same D-pad rules as the joystick: one direction at a time, no flicker on a diagonal
-    gyro.tilt_dir = dpad_update(gyro.tilt_dir, stick_left_right, stick_forward_back);
+    //steering direction straight from the angles, using the gyro's own threshold
+    //(the joystick's thresholds were too strict for tilting)
+    gyro.tilt_dir = tilt_to_direction(gyro.tilt_dir,
+                                      right_tilt_deg   * TILT_RIGHT_SIGN,
+                                      forward_tilt_deg * TILT_FORWARD_SIGN);
+}
+
+//Change how far you have to tilt to turn, while the game is running.
+//e.g. gyro_set_turn_angle(6.0f) = more sensitive, gyro_set_turn_angle(12.0f) = less
+void gyro_set_turn_angle(float turn_deg)
+{
+    if (turn_deg < GYRO_MIN_TURN_DEG) turn_deg = GYRO_MIN_TURN_DEG;
+    if (turn_deg > GYRO_MAX_TURN_DEG) turn_deg = GYRO_MAX_TURN_DEG;
+
+    gyro_turn_deg = turn_deg;
 }
 
 //Is the gyro working right now?
