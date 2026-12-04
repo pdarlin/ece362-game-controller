@@ -91,7 +91,7 @@ static bool boot(void)
 
     display_draw_text(BOOT_TEXT_X, 24, "Hold still...", COLOR_GRAY, COLOR_BLACK, 1);
     bool gyro_ok = gyro_set();   // calibrates "level" for about a second
-    gyro_set_steering(false);    // tilt only changes Snake's speed; the joystick steers
+    gyro_set_steering(true);     // tilt steers when the joystick is centered (and changes Snake's speed)
     display_draw_text(BOOT_TEXT_X, 24, "             ", COLOR_GRAY, COLOR_BLACK, 1);
     boot_status("Gyro", gyro_ok ? "OK" : "not found", gyro_ok);
 

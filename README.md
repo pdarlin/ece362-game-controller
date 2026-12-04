@@ -43,10 +43,11 @@ Snake's code is built into the firmware; its level, settings and high score live
 
 | Input | Menu | Snake |
 |---|---|---|
-| Left stick | move up/down | turn (turning straight back is ignored) |
-| Tilt forward/back | | speed up / slow down |
-| A (SW104, top-right outer) | play | start, resume, play again |
-| B (SW103, top-right inner) | | pause, back to the menu |
+| Joystick (left stick header) | move up/down | turn (turning straight back is ignored) |
+| Tilt left/right/forward/back | | turn, when the joystick is centered |
+| Tilt forward/back | | also speeds up / slows down |
+| A (SW101, GPIO30) | play | start, resume, play again |
+| B (SW102, GPIO29) | | pause, back to the menu |
 
 SW101/SW102 (bottom-left pair) and the stick clicks are read but not used yet. There is no D-pad cross on the board.
 
@@ -81,7 +82,7 @@ Missing or invalid values keep the built-in ones.
 ### How it plays
 
 - **Movement:** the snake moves one square every `start_speed_ms`, which gets `speed_up_ms` shorter each time it eats (down to `min_speed_ms`).
-- **Tilt:** tilting forward speeds the snake up and tilting back slows it down; level keeps the normal speed.
+- **Tilt:** with the joystick centered, tilting the board steers the snake. Tilting forward also speeds it up and tilting back slows it down; level keeps the normal speed.
 - **Eating:** grow by one, score goes up, short beep and a short buzz.
 - **Game over:** hitting a wall or yourself plays a low tone and a long buzz, and saves `hiscore.txt` if the score was beaten. The menu shows the saved high score.
 
