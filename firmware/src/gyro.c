@@ -24,6 +24,7 @@
 #define REG_CONFIG        0x1A
 #define REG_GYRO_CONFIG   0x1B
 #define REG_ACCEL_CONFIG  0x1C
+#define REG_ACCEL_CONFIG2 0x1D     // MPU-9250/6500 only: accelerometer low-pass filter
 #define REG_ACCEL_XOUT_H  0x3B     // start of 14-byte block: accel(6) temp(2) gyro(6)
 #define REG_PWR_MGMT_1    0x6B
 #define REG_WHO_AM_I      0x75
@@ -41,17 +42,27 @@
 #define LEVEL_CAL_SAMPLES   100    // samples averaged when setting the plane (~1 s)
 #define READ_PERIOD_MS      10     // 100 Hz update rate
 #define STICK_MAX           127    // largest stick value in either direction
+#define MAX_MISSED_READS    10     // this many failed reads in a row = gyro unplugged
+
+//Which way is which (depends on how the GY-521 is mounted in the controller).
+//Turn on GYRO_DEBUG, tilt the board, and fix these until the printed direction matches.
+#define TILT_SWAP_AXES      0      // 1 if tilting forward shows up as LEFT/RIGHT
+#define TILT_RIGHT_SIGN     1      // -1 if tilting the right side down shows LEFT
+#define TILT_FORWARD_SIGN   1      // -1 if tilting forward (away from you) shows DOWN
  
 //Shared state (extern'd in gyro.h)
 gyro_data_t gyro;                         // latest sensor values and tilt
-volatile int8_t stick_left_right   = 0;   // -127..127, what the game should use
-volatile int8_t stick_forward_back = 0;   // -127..127
- 
+volatile int8_t stick_left_right   = 0;   // -127..127, + = right side down
+volatile int8_t stick_forward_back = 0;   // -127..127, + = tilted forward
+
 //Private state
 static float rate_x_offset_dps, rate_y_offset_dps, rate_z_offset_dps;  // gyro error measured while still
 static float level_roll_deg, level_pitch_deg;          // the "level plane" captured at startup
 static float filtered_roll_deg, filtered_pitch_deg;    // filtered absolute angles
 static uint64_t last_read_time_us;                     // when gyro_read last ran
+static bool gyro_configured = false;                   // gyro_set found the sensor
+static int missed_reads = 0;                           // failed reads in a row
+static bool steering_on = true;                        // tilt steers the snake
  
  
 //I2C Helper functions
@@ -101,6 +112,11 @@ static void accel_angles(float accel_x_g, float accel_y_g, float accel_z_g, floa
 //Setup the GY-521
 bool gyro_set(void)
 {
+    //start from "not working" so a failed setup can't look like a good one
+    gyro_configured = false;
+    missed_reads    = 0;
+    gyro.tilt_dir   = DIR_NONE;
+
     //set pins
     i2c_init(GYRO_I2C, GYRO_I2C_HZ);
     gpio_set_function(GYRO_SDA_PIN, GPIO_FUNC_I2C);
@@ -117,7 +133,10 @@ bool gyro_set(void)
         return false;
     }
  
-    if (who_am_i != 0x68 && who_am_i != 0x71)   // 0x68 = MPU-6050, 0x71 = MPU-9250
+    //0x68 = MPU-6050, 0x71 = MPU-9250, 0x73 = MPU-9255, 0x70 = MPU-6500 (all use the same registers here)
+    bool is_9250_family = (who_am_i == 0x71 || who_am_i == 0x73 || who_am_i == 0x70);
+
+    if (who_am_i != 0x68 && !is_9250_family)
     {
         printf("GY-521: WHO_AM_I = 0x%02X (expected 0x68 or 0x71, may be a clone chip)\n", who_am_i);
     }
@@ -130,10 +149,20 @@ bool gyro_set(void)
     mpu_write(REG_SMPLRT_DIV, 9);       // 1 kHz / (1 + 9) = 100 Hz sample rate
     mpu_write(REG_GYRO_CONFIG, 0x00);   // +-250 deg/s
     mpu_write(REG_ACCEL_CONFIG, 0x00);  // +-2 g
+
+    //On the MPU-9250, REG_CONFIG only filters the gyro. The accelerometer has its own
+    //filter that is OFF by default, so turn it on (~45 Hz) to keep the tilt from jittering.
+    //(The MPU-6050 doesn't have this register, so only write it on the 9250 family.)
+    if (is_9250_family)
+    {
+        mpu_write(REG_ACCEL_CONFIG2, 0x03);
+    }
+
     sleep_ms(50);
  
     //set plane
     gyro_set_plane();
+    gyro_configured = true;
     return true;
 }
  
@@ -188,8 +217,14 @@ bool gyro_read(void)
     int16_t accel_raw[3], rate_raw[3];
     if (!mpu_read_raw(accel_raw, rate_raw))
     {
+        if (missed_reads < MAX_MISSED_READS)
+        {
+            missed_reads++;
+        }
         return false;
     }
+
+    missed_reads = 0;
  
     uint64_t now_us = time_us_64();
     float elapsed_s = (now_us - last_read_time_us) / 1e6f;
@@ -245,44 +280,91 @@ static int8_t tilt_to_stick(float tilt_deg)
 //React to any changes and send information out
 void gyro_react(void)
 {
-    //Have the game react to the updated information
-    //(swap or negate these if the board is mounted rotated in the controller)
- 
+    #if TILT_SWAP_AXES
+    float right_tilt_deg   = gyro.pitch_deg;
+    float forward_tilt_deg = gyro.roll_deg;
+    #else
+    float right_tilt_deg   = gyro.roll_deg;
+    float forward_tilt_deg = gyro.pitch_deg;
+    #endif
+
     //left or right
-    stick_left_right = tilt_to_stick(gyro.roll_deg);
- 
+    stick_left_right = (int8_t)(tilt_to_stick(right_tilt_deg) * TILT_RIGHT_SIGN);
+
     //forward or back
-    stick_forward_back = tilt_to_stick(gyro.pitch_deg);
- 
-    //TODO: send stick_left_right / stick_forward_back to the game
+    stick_forward_back = (int8_t)(tilt_to_stick(forward_tilt_deg) * TILT_FORWARD_SIGN);
+
+    //same D-pad rules as the joystick: one direction at a time, no flicker on a diagonal
+    gyro.tilt_dir = dpad_update(gyro.tilt_dir, stick_left_right, stick_forward_back);
+}
+
+//Is the gyro working right now?
+bool gyro_is_ok(void)
+{
+    return gyro_configured && missed_reads < MAX_MISSED_READS;
+}
+
+//Turn tilt-steering on or off (e.g. off while in the menu, if tilting moves it too much)
+void gyro_set_steering(bool on)
+{
+    steering_on = on;
+}
+
+//Send information out: called by main.c once per frame, AFTER joystick_send.
+//  - tilt_x / tilt_y get the tilt as a stick (what game.h asks for)
+//  - if the joystick is centered, the tilt direction steers through left_x / left_y,
+//    so the snake (and menu) follow the tilt with no changes to their code.
+//    The joystick always wins when it's pushed.
+void gyro_send(game_input_t *in)
+{
+    if (!gyro_is_ok())
+    {
+        in->tilt_x  = 0;
+        in->tilt_y  = 0;
+        in->gyro_ok = false;
+        return;
+    }
+
+    in->tilt_x  = stick_left_right;
+    in->tilt_y  = stick_forward_back;
+    in->gyro_ok = true;
+
+    bool joystick_centered = (in->left_x == 0 && in->left_y == 0);
+
+    if (steering_on && joystick_centered)
+    {
+        dpad_to_stick(gyro.tilt_dir, &in->left_x, &in->left_y);
+    }
 }
  
 //function to have the GY-521 constantly read information while the controller is used.
 void gyro_task(void)
 {
     absolute_time_t next_read_time = get_absolute_time();
- 
+
     #ifdef GYRO_DEBUG
+    static const char *dir_names[] = { "-", "UP", "DOWN", "LEFT", "RIGHT" };
     int reads_since_print = 0;
     #endif
- 
+
     for (;;)
     {
         if (gyro_read())
         {
             gyro_react();
- 
+
             //debug to help for later
             #ifdef GYRO_DEBUG
             if (++reads_since_print >= 10)   // print ~10 times/second
             {
                 reads_since_print = 0;
-                printf("roll %6.1f  pitch %6.1f  |  left/right %4d  fwd/back %4d\r\n",
-                       gyro.roll_deg, gyro.pitch_deg, stick_left_right, stick_forward_back);
+                printf("roll %6.1f  pitch %6.1f  |  right %4d  fwd %4d  ->  %s\r\n",
+                       gyro.roll_deg, gyro.pitch_deg,
+                       stick_left_right, stick_forward_back, dir_names[gyro.tilt_dir]);
             }
             #endif
         }
- 
+
         next_read_time = delayed_by_ms(next_read_time, READ_PERIOD_MS);
         sleep_until(next_read_time);
     }
