@@ -56,16 +56,11 @@
 #define COLOR_HUD_TEXT       COLOR_WHITE
 #define COLOR_BOX_BORDER     COLOR_GREEN
 
-//Sounds and buzzes
+//Sounds (the buzz patterns for apple / death are APPLE_PATTERN / DEATH_PATTERN at the top of haptic.c)
 #define EAT_TONE_HZ          880
 #define EAT_TONE_MS          40
-//Full strength even for the short one: a small vibration motor barely spins up in 60 ms at 40%
-#define EAT_BUZZ             100         // intensity 0-100: short buzz for each apple
-#define EAT_BUZZ_MS          100
 #define DEATH_TONE_HZ        150
 #define DEATH_TONE_MS        400
-#define DEATH_BUZZ           100
-#define DEATH_BUZZ_MS        800         // long buzz when you crash
 
 //Message box (start / pause / game over), near the top so the snake stays visible
 #define BOX_X                40
@@ -467,7 +462,7 @@ static void game_over(bool board_full)
     }
 
     audio_play_tone(DEATH_TONE_HZ, DEATH_TONE_MS);
-    haptic_pulse(DEATH_BUZZ, DEATH_BUZZ_MS);
+    haptic_death();   // long double buzz when you crash
 }
 
 //Move the snake one square
@@ -540,7 +535,7 @@ static void step_snake(void)
         }
 
         audio_play_tone(EAT_TONE_HZ, EAT_TONE_MS);
-        haptic_pulse(EAT_BUZZ, EAT_BUZZ_MS);
+        haptic_apple();   // short buzz for each apple
 
         if (!place_food())
         {
