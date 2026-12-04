@@ -3,6 +3,7 @@
 //
 //Checks that buttons, sticks, gyro, buzzer and vibration motors are on the pins in pins.h:
 //  - every button press/release is printed by name
+//  - at the start: one beep, then both motors buzz for 1 s (no buttons needed)
 //  - A beeps, B buzzes both motors, the stick clicks play a low/high tone
 //  - stick and tilt values are printed 5 times a second (only while something changes)
 
@@ -35,7 +36,7 @@ static bool moved(int8_t now, int8_t before)
 
 void test_input_run(void)
 {
-    sleep_ms(2000);   // time to open the serial monitor
+    tests_wait_for_monitor();   // output goes over USB: wait for a serial monitor
     printf("\n=== Input test ===\n");
 
     buttons_set();
@@ -49,8 +50,17 @@ void test_input_run(void)
     bool gyro_ok = gyro_set();
     printf("Gyro %s\n", gyro_ok ? "OK" : "NOT FOUND (check J8 wiring, SDA 36 / SCL 37)");
 
-    audio_play_tone(880, 100);
-    printf("You should have heard a beep. Press buttons, move the sticks, tilt the board.\n\n");
+    //buzzer + motors once on their own, so they can be checked without any buttons wired
+    printf("Beep...\n");
+    audio_play_tone(880, 300);
+    for (int ms = 0; ms < 400; ms += 5) { sleep_ms(5); audio_update(); }
+
+    printf("Buzzing both motors for 1 s...\n");
+    haptic_pulse(80, 1000);
+    for (int ms = 0; ms < 1100; ms += 5) { sleep_ms(5); haptic_update(); }
+
+    printf("You should have heard a beep and felt both motors.\n");
+    printf("Now press buttons, move the sticks, tilt the board.\n\n");
 
     joystick_state_t last_printed = {0};
     int8_t last_tilt_x = 0, last_tilt_y = 0;

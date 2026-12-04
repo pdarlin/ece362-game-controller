@@ -66,7 +66,7 @@ void test_sd_run(void)
     UINT count;
     char buffer[64];
 
-    sleep_ms(2000);   // time to open the serial monitor
+    tests_wait_for_monitor();   // output goes over USB: wait for a serial monitor
     printf("\n=== SD card test (SPI0: SCK %d, MOSI %d, MISO %d, CS %d) ===\n",
            SD_PIN_SCK, SD_PIN_MOSI, SD_PIN_MISO, SD_PIN_CS);
 

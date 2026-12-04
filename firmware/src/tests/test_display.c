@@ -85,7 +85,7 @@ static void show_text(void)
 
 void test_display_run(void)
 {
-    sleep_ms(2000);   // time to open the serial monitor
+    tests_wait_for_monitor();   // output goes over USB: wait for a serial monitor
     printf("\n=== Display test ===\n");
 
     absolute_time_t start = get_absolute_time();
