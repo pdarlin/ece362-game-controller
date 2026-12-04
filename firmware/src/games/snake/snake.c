@@ -59,12 +59,13 @@
 //Sounds and buzzes
 #define EAT_TONE_HZ          880
 #define EAT_TONE_MS          40
-#define EAT_BUZZ             40          // intensity 0-100
-#define EAT_BUZZ_MS          60
+//Full strength even for the short one: a small vibration motor barely spins up in 60 ms at 40%
+#define EAT_BUZZ             100         // intensity 0-100: short buzz for each apple
+#define EAT_BUZZ_MS          100
 #define DEATH_TONE_HZ        150
 #define DEATH_TONE_MS        400
 #define DEATH_BUZZ           100
-#define DEATH_BUZZ_MS        400
+#define DEATH_BUZZ_MS        800         // long buzz when you crash
 
 //Message box (start / pause / game over), near the top so the snake stays visible
 #define BOX_X                40
