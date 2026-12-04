@@ -14,9 +14,10 @@
 #define TFT_SPI         spi1
 #define TFT_SPI_HZ      25000000   // 150 MHz / 6 exactly; drop to 10 MHz if the picture is garbled
 
-//Screen orientation (MADCTL register): MV swaps x/y for landscape, BGR because the panel's
-//color filter is blue-green-red. If the picture is upside down, use 0xE8 (MX | MY | MV | BGR).
-#define TFT_MADCTL      0x28
+//Screen orientation (MADCTL register): MV swaps x/y for landscape, MX + MY turn it 180 degrees
+//(the panel is mounted upside down on our board), BGR because the color filter is blue-green-red.
+//0xE8 = MY | MX | MV | BGR. If the picture is ever upside down again, use 0x28 (MV | BGR).
+#define TFT_MADCTL      0xE8
 
 //ILI9341 commands used by the drawing helpers
 #define ILI9341_CASET   0x2A    // column address set (x range)

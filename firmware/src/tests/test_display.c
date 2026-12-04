@@ -6,7 +6,7 @@
 //     flip the BGR bit (0x08) in TFT_MADCTL in display.c.
 //  2. A black screen with a white border, a colored square in each corner and labels.
 //     "TOP LEFT" must be in the top-left corner when the screen is the right way up.
-//     If it's upside down, set TFT_MADCTL to 0xE8 in display.c.
+//     If it's upside down, toggle MX and MY (0xC0) in TFT_MADCTL in display.c.
 //  3. Text at scales 1, 2 and 3, and every character in the font.
 //Serial prints how long a full-screen fill takes.
 
