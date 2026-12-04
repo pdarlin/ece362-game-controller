@@ -26,7 +26,7 @@
 
 static const char *button_names[NUM_BUTTONS] =
 {
-    "A (SW101, GPIO30)", "B (SW102, GPIO29)"
+    "A (GPIO4)", "B (GPIO1)"
 };
 
 static const char *dir_names[] = { "-", "UP", "DOWN", "LEFT", "RIGHT" };
@@ -50,18 +50,18 @@ void test_input_run(void)
 
     printf("Gyro: hold still...\n");
     bool gyro_ok = gyro_set();
-    printf("Gyro %s\n", gyro_ok ? "OK" : "NOT FOUND (check wiring: SDA 36 / SCL 37, NCS to 3V3, AD0 to GND)");
+    printf("Gyro %s\n", gyro_ok ? "OK" : "unavailable (check setup diagnostics and hold still at reset)");
 
     //buzzer + motors once on their own, so they can be checked without any buttons wired
     printf("Beep...\n");
     audio_play_tone(880, 300);
     for (int ms = 0; ms < 400; ms += 5) { sleep_ms(5); audio_update(); }
 
-    printf("Buzzing both motors for 1 s...\n");
+    printf("Driving motor outputs for 1 s...\n");
     haptic_pulse(80, 1000);
     for (int ms = 0; ms < 1100; ms += 5) { sleep_ms(5); haptic_update(); }
 
-    printf("You should have heard a beep and felt both motors.\n");
+    printf("You should have heard a beep and felt the connected motor.\n");
     printf("Now press A and B, move the joystick, tilt the board.\n\n");
 
     joystick_state_t last_printed = {0};

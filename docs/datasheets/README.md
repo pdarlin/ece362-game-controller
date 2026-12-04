@@ -42,12 +42,12 @@ The TFT includes a microSD socket that communicates over SPI.
 No separate microSD reader module is required.
 
 Connections:
-- SD_CS: GP17
+- SD_CS: GP22
 - SD_MISO: GP16
 - SD_SCK: GP18
 - SD_MOSI: GP19
 
-### 5. KY-023 Dual-Axis Joysticks (2x)
+### 5. KY-023 Dual-Axis Joystick (1x)
 - [KY-023 Module Datasheet (PDF)](https://cdn.shopify.com/s/files/1/0837/4340/8415/files/KY-023_Joystick_module.pdf?v=1768940937)
 - [KY-023 Wiring Guide](https://shillehtek.com/blogs/shillehtek-product-manuals/ky-023-dual-axis-joystick-module-ps2-analog-sensor-for-arduino-manual)
 

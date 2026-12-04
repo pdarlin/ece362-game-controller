@@ -15,12 +15,6 @@
 #include "pins.h"
 
 
-//Pins (from pins.h) "change pins here as needed"
-//A and B use two of the PCB's D-pad switches. Swap in DPAD_SW3_PIN / DPAD_SW4_PIN,
-//or JOYSTICK_L_SW_PIN (pressing the stick down), if a different switch should be A or B.
-#define BUTTON_A_PIN          DPAD_SW1_PIN   // GPIO30  accept / yes
-#define BUTTON_B_PIN          DPAD_SW2_PIN   // GPIO29  decline / no
-
 //1 = button connects the pin to GND when pressed (internal pull-up, reads 0 when pressed)
 //0 = button connects the pin to 3.3V when pressed (internal pull-down, reads 1 when pressed)
 #define BUTTONS_ACTIVE_LOW    1

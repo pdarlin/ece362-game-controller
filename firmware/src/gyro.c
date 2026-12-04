@@ -42,7 +42,8 @@
 #define LEVEL_CAL_SAMPLES   100    // samples averaged when setting the plane (~1 s)
 #define READ_PERIOD_MS      10     // 100 Hz update rate
 #define STICK_MAX           127    // largest stick value in either direction
-#define MAX_MISSED_READS    10     // this many failed reads in a row = gyro unplugged
+#define MIN_CAL_SAMPLES     80     // require at least 80 of the 100 calibration reads
+#define MAX_SAMPLE_AGE_US   100000
 
 //Steering sensitivity (smaller = more sensitive). Was ~16 degrees before.
 #define GYRO_TURN_DEG          8.0f   // tilt past this many degrees = turn that way
@@ -53,9 +54,9 @@
 
 //Which way is which (depends on how the GY-521 is mounted in the controller).
 //Turn on GYRO_DEBUG, tilt the board, and fix these until the printed direction matches.
-#define TILT_SWAP_AXES      0      // 1 if tilting forward shows up as LEFT/RIGHT
+#define TILT_SWAP_AXES      1      // 1 if tilting forward shows up as LEFT/RIGHT
 #define TILT_RIGHT_SIGN     1      // -1 if tilting the right side down shows LEFT
-#define TILT_FORWARD_SIGN   1      // -1 if tilting forward (away from you) shows DOWN
+#define TILT_FORWARD_SIGN  -1      // -1 if tilting forward (away from you) shows DOWN
  
 //Shared state (extern'd in gyro.h)
 gyro_data_t gyro;                         // latest sensor values and tilt
@@ -69,7 +70,7 @@ static float level_roll_deg, level_pitch_deg;          // the "level plane" capt
 static float filtered_roll_deg, filtered_pitch_deg;    // filtered absolute angles
 static uint64_t last_read_time_us;                     // when gyro_read last ran
 static bool gyro_configured = false;                   // gyro_set found the sensor
-static int missed_reads = 0;                           // failed reads in a row
+static bool sample_valid;
 static bool steering_on = true;                        // tilt steers the snake
  
  
@@ -122,7 +123,8 @@ bool gyro_set(void)
 {
     //start from "not working" so a failed setup can't look like a good one
     gyro_configured = false;
-    missed_reads    = 0;
+    sample_valid = false;
+    stick_left_right = stick_forward_back = 0;
     gyro.tilt_dir   = DIR_NONE;
 
     //set pins
@@ -146,36 +148,30 @@ bool gyro_set(void)
 
     if (who_am_i != 0x68 && !is_9250_family)
     {
-        printf("GY-521: WHO_AM_I = 0x%02X (expected 0x68 or 0x71, may be a clone chip)\n", who_am_i);
+        printf("gyro: unsupported WHO_AM_I 0x%02X\n", who_am_i);
+        return false;
     }
- 
-    //configure
-    mpu_write(REG_PWR_MGMT_1, 0x80);    // full device reset
+    if (!mpu_write(REG_PWR_MGMT_1, 0x80)) {
+        printf("gyro: reset write failed\n");
+        return false;
+    }
     sleep_ms(100);
-    mpu_write(REG_PWR_MGMT_1, 0x01);    // wake up, clock = gyro X PLL
-    mpu_write(REG_CONFIG, 0x03);        // digital low-pass ~44 Hz
-    mpu_write(REG_SMPLRT_DIV, 9);       // 1 kHz / (1 + 9) = 100 Hz sample rate
-    mpu_write(REG_GYRO_CONFIG, 0x00);   // +-250 deg/s
-    mpu_write(REG_ACCEL_CONFIG, 0x00);  // +-2 g
-
-    //On the MPU-9250, REG_CONFIG only filters the gyro. The accelerometer has its own
-    //filter that is OFF by default, so turn it on (~45 Hz) to keep the tilt from jittering.
-    //(The MPU-6050 doesn't have this register, so only write it on the 9250 family.)
-    if (is_9250_family)
-    {
-        mpu_write(REG_ACCEL_CONFIG2, 0x03);
+    if (!mpu_write(REG_PWR_MGMT_1, 0x01) ||
+        !mpu_write(REG_CONFIG, 0x03) ||
+        !mpu_write(REG_SMPLRT_DIV, 9) ||
+        !mpu_write(REG_GYRO_CONFIG, 0) ||
+        !mpu_write(REG_ACCEL_CONFIG, 0) ||
+        (is_9250_family && !mpu_write(REG_ACCEL_CONFIG2, 0x03))) {
+        printf("gyro: configuration write failed\n");
+        return false;
     }
-
     sleep_ms(50);
- 
-    //set plane
-    gyro_set_plane();
-    gyro_configured = true;
-    return true;
+    gyro_configured = gyro_set_plane();
+    return gyro_configured;
 }
- 
+
 //Hold the controller still while this runs (~1 s). That position becomes "level".
-void gyro_set_plane(void)
+bool gyro_set_plane(void)
 {
     int16_t accel_raw[3], rate_raw[3];
     float rate_sum[3]  = {0};
@@ -198,9 +194,14 @@ void gyro_set_plane(void)
         sleep_ms(READ_PERIOD_MS);
     }
  
-    if (good_samples == 0)
+    sample_valid = false;
+    gyro.tilt_dir = DIR_NONE;
+    stick_left_right = stick_forward_back = 0;
+    if (good_samples < MIN_CAL_SAMPLES)
     {
-        return;
+        printf("gyro: only %d/%d calibration samples\n", good_samples, LEVEL_CAL_SAMPLES);
+        gyro_configured = false;
+        return false;
     }
  
     //a still gyro should read 0, so whatever it reads is error to subtract later
@@ -216,6 +217,7 @@ void gyro_set_plane(void)
     filtered_roll_deg  = level_roll_deg;
     filtered_pitch_deg = level_pitch_deg;
     last_read_time_us  = time_us_64();
+    return true;
 }
  
 //Have it read any inputs
@@ -223,22 +225,20 @@ bool gyro_read(void)
 {
     //get sample
     int16_t accel_raw[3], rate_raw[3];
-    if (!mpu_read_raw(accel_raw, rate_raw))
+    if (!gyro_configured || !mpu_read_raw(accel_raw, rate_raw))
     {
-        if (missed_reads < MAX_MISSED_READS)
-        {
-            missed_reads++;
-        }
+        sample_valid = false;
+        gyro.tilt_dir = DIR_NONE;
+        stick_left_right = stick_forward_back = 0;
         return false;
     }
 
-    missed_reads = 0;
- 
     uint64_t now_us = time_us_64();
-    float elapsed_s = (now_us - last_read_time_us) / 1e6f;
+    uint64_t age_us = now_us - last_read_time_us;
+    float elapsed_s = age_us / 1e6f;
+    bool restart_filter = !sample_valid || age_us > MAX_SAMPLE_AGE_US;
     last_read_time_us = now_us;
-    if (elapsed_s > 0.1f) elapsed_s = 0.1f;   // e.g. after a breakpoint, don't jump
- 
+
     //convert raw counts to real units
     gyro.accel_x_g  = accel_raw[0] / ACCEL_COUNTS_PER_G;
     gyro.accel_y_g  = accel_raw[1] / ACCEL_COUNTS_PER_G;
@@ -254,11 +254,17 @@ bool gyro_read(void)
     accel_angles(gyro.accel_x_g, gyro.accel_y_g, gyro.accel_z_g, &accel_roll_deg, &accel_pitch_deg);
  
     //extra, this helps with possible drifting
-    filtered_roll_deg  = FILTER_GYRO_WEIGHT * (filtered_roll_deg  + gyro.rate_x_dps * elapsed_s)
-                       + (1.0f - FILTER_GYRO_WEIGHT) * accel_roll_deg;
-    filtered_pitch_deg = FILTER_GYRO_WEIGHT * (filtered_pitch_deg + gyro.rate_y_dps * elapsed_s)
-                       + (1.0f - FILTER_GYRO_WEIGHT) * accel_pitch_deg;
- 
+    if (restart_filter) {
+        filtered_roll_deg = accel_roll_deg;
+        filtered_pitch_deg = accel_pitch_deg;
+    } else {
+        filtered_roll_deg  = FILTER_GYRO_WEIGHT * (filtered_roll_deg  + gyro.rate_x_dps * elapsed_s)
+                           + (1.0f - FILTER_GYRO_WEIGHT) * accel_roll_deg;
+        filtered_pitch_deg = FILTER_GYRO_WEIGHT * (filtered_pitch_deg + gyro.rate_y_dps * elapsed_s)
+                           + (1.0f - FILTER_GYRO_WEIGHT) * accel_pitch_deg;
+    }
+    sample_valid = true;
+
     gyro.roll_deg  = filtered_roll_deg  - level_roll_deg;
     gyro.pitch_deg = filtered_pitch_deg - level_pitch_deg;
     return true;
@@ -372,7 +378,7 @@ void gyro_set_turn_angle(float turn_deg)
 //Is the gyro working right now?
 bool gyro_is_ok(void)
 {
-    return gyro_configured && missed_reads < MAX_MISSED_READS;
+    return gyro_configured && sample_valid && time_us_64() - last_read_time_us <= MAX_SAMPLE_AGE_US;
 }
 
 //Turn tilt-steering on or off (e.g. off while in the menu, if tilting moves it too much)

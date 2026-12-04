@@ -27,9 +27,10 @@
 #define TOKEN_DATA_ACCEPTED 0x05
 
 //timeouts
-#define SD_INIT_TIMEOUT 1000
-#define SD_READ_TIMEOUT 100000
-#define SD_WRITE_TIMEOUT 100000
+#define SD_INIT_READY_MS   20
+#define SD_INIT_TIMEOUT_MS 1000
+#define SD_READ_TIMEOUT_MS 100
+#define SD_WRITE_TIMEOUT_MS 250
 
 //info
 static bool card_initialized = false;
@@ -65,15 +66,16 @@ static void sd_deselect(void)
 
 
 //card ready waitime
-static bool sd_wait_ready(void)
+static bool sd_wait_ready(uint32_t timeout_ms)
 {
-    for (uint32_t i =0; i <SD_WRITE_TIMEOUT; i++) {
+    absolute_time_t deadline = make_timeout_time_ms(timeout_ms);
+    do {
         if (sd_transfer(0xFF) ==0xFF) {
             return 1;
         }
-    }
+    } while (!time_reached(deadline));
 
-    return 0;
+    return false;
 }
 
 
@@ -83,7 +85,7 @@ static uint8_t sd_send_command(uint8_t command,uint32_t argument, uint8_t crc)
 {
     sd_select();
 
-    if (!sd_wait_ready()) {
+    if (command != CMD0 && !sd_wait_ready(card_initialized ? SD_WRITE_TIMEOUT_MS : SD_INIT_READY_MS)) {
         sd_deselect();
         return 0xFF;
     }
@@ -131,12 +133,12 @@ static uint8_t sd_send_acmd(uint8_t command,uint32_t argument)
 static bool sd_receive_data(uint8_t *buffer,uint16_t length)
 {
     //wait for data start token
-    uint32_t timeout = SD_READ_TIMEOUT;
+    absolute_time_t deadline = make_timeout_time_ms(SD_READ_TIMEOUT_MS);
     uint8_t token;
 
     do {
         token = sd_transfer(0xFF);
-    } while (token == 0xFF && --timeout);
+    } while (token == 0xFF && !time_reached(deadline));
 
     if (token !=TOKEN_START_BLOCK) {
         return false;
@@ -291,7 +293,8 @@ sd_status_t sd_card_init(void)
     // ACMD41 Initialize card
     bool initialized =false;
 
-    for (int i = 0; i <SD_INIT_TIMEOUT; i++) {
+    absolute_time_t deadline = make_timeout_time_ms(SD_INIT_TIMEOUT_MS);
+    while (!time_reached(deadline)) {
 
         uint32_t argument = version_2?0x40000000 : 0;
 
@@ -301,6 +304,7 @@ sd_status_t sd_card_init(void)
             initialized = true;
             break;
         }
+        if (response != 0x01) return SD_ERROR;
         sleep_ms(1);
     }
 
@@ -429,7 +433,7 @@ sd_status_t sd_card_write_blocks(const uint8_t *buffer,uint32_t sector,uint32_t 
         }
 
         // Wait for write operation to finish
-        if (!sd_wait_ready()) 
+        if (!sd_wait_ready(SD_WRITE_TIMEOUT_MS))
         {
             sd_deselect();
             return SD_TIMEOUT;

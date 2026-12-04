@@ -54,11 +54,9 @@
 #define BUZZER_PIN          23
 
 // ========================================
-// D-Pad Buttons
+// Breadboard buttons (active low, internal pull-ups)
 // ========================================
-#define DPAD_SW1_PIN        30
-#define DPAD_SW2_PIN        29
-#define DPAD_SW3_PIN        4
-#define DPAD_SW4_PIN        1
+#define BUTTON_A_PIN        4
+#define BUTTON_B_PIN        1
 
 #endif // PINS_H

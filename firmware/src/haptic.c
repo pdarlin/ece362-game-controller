@@ -13,9 +13,9 @@ static const haptic_step_t APPLE_PATTERN[] = {
 };
 
 static const haptic_step_t DEATH_PATTERN[] = {
-    { 100, 300 },   // BZZZT
+    { 100, 2000 },  // two seconds at crash onset
     {   0, 120 },   // pause
-    { 100, 500 },   // BZZZZZZT (longer, so it feels different from an apple)
+    { 100, 500 },   // second pulse
 };
 
 #define PATTERN_LENGTH(p)  ((uint8_t)(sizeof(p) / sizeof((p)[0])))

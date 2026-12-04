@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <ctype.h>
+#include <errno.h>
 #include "sd/fatfs/ff.h"
 #include "game_files.h"
 
@@ -32,15 +33,20 @@ int game_file_read(const char *folder, const char *file, char *buffer, size_t bu
         return -1;   // no card, or no such file
     }
 
-    FRESULT result = f_read(&handle, buffer, (UINT)(buffer_size - 1), &bytes_read);
-    f_close(&handle);
-
-    if (result != FR_OK)
+    FSIZE_t size = f_size(&handle);
+    if (size >= buffer_size)
+    {
+        f_close(&handle);
+        return -1;
+    }
+    FRESULT result = f_read(&handle, buffer, (UINT)size, &bytes_read);
+    FRESULT close_result = f_close(&handle);
+    if (result != FR_OK || close_result != FR_OK || bytes_read != size)
     {
         return -1;
     }
 
-    buffer[bytes_read] = '\0';   // anything past buffer_size - 1 is ignored
+    buffer[bytes_read] = '\0';
     return (int)bytes_read;
 }
 
@@ -151,12 +157,16 @@ bool game_high_score_load(const char *folder, int32_t *score)
         return false;
     }
 
+    errno = 0;
     long value = strtol(text, &end, 10);
 
-    if (end == text || value < 0)
+    if (end == text || errno == ERANGE || value < 0 || value > INT32_MAX)
     {
         return false;
     }
+
+    while (isspace((unsigned char)*end)) end++;
+    if (*end != '\0') return false;
 
     *score = (int32_t)value;
     return true;
@@ -176,12 +186,16 @@ bool game_high_score_save(const char *folder, int32_t score)
 
     int length = snprintf(text, sizeof text, "%ld\n", (long)score);
 
-    if (f_open(&handle, path, FA_WRITE | FA_CREATE_ALWAYS) != FR_OK)
+    if (f_open(&handle, path, FA_WRITE | FA_OPEN_ALWAYS) != FR_OK)
     {
         return false;
     }
 
     FRESULT result = f_write(&handle, text, (UINT)length, &bytes_written);
+    if (result == FR_OK && bytes_written == (UINT)length && f_tell(&handle) < f_size(&handle))
+    {
+        result = f_truncate(&handle);   // discard trailing bytes from an older, longer record
+    }
     FRESULT close_result = f_close(&handle);   // f_close flushes it to the card
 
     return result == FR_OK && close_result == FR_OK && bytes_written == (UINT)length;

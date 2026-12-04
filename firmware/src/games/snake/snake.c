@@ -253,6 +253,7 @@ static void load_level(void)
 
     int x = 0;
     int y = 0;
+    int complete_rows = 0;
 
     for (const char *next = text; *next != '\0'; next++)
     {
@@ -263,6 +264,7 @@ static void load_level(void)
 
         if (*next == '\n')
         {
+            if (x >= GRID_W && y < GRID_H) complete_rows++;
             x = 0;
             y++;
             continue;
@@ -284,6 +286,14 @@ static void load_level(void)
         x++;
     }
 
+    if (x >= GRID_W && y < GRID_H) complete_rows++;   // last line without newline
+    if (complete_rows != GRID_H)
+    {
+        printf("snake: incomplete %s, using the built-in level\n", LEVEL_FILE);
+        use_default_level();
+        return;
+    }
+
     for (int col = 0; col < GRID_W; col++)
     {
         level[0][col] = CELL_WALL;   // row 0 is the score bar, always wall
@@ -295,9 +305,15 @@ static void load_level(void)
         found_y = START_Y;
     }
 
-    if (!start_is_clear(found_x, found_y))
+    int free_cells = 0;
+    for (int row = 1; row < GRID_H; row++) {
+        for (int col = 0; col < GRID_W; col++) {
+            if (level[row][col] == CELL_EMPTY) free_cells++;
+        }
+    }
+    if (free_cells <= START_LENGTH || !start_is_clear(found_x, found_y))
     {
-        printf("snake: %s start (%d, %d) is blocked, using the built-in level\n", LEVEL_FILE, found_x, found_y);
+        printf("snake: %s has no room for the snake and food at (%d, %d), using the built-in level\n", LEVEL_FILE, found_x, found_y);
         use_default_level();
         return;
     }
@@ -455,7 +471,11 @@ static void game_over(bool board_full)
         high_score = score;
         hud_dirty  = true;
 
-        if (!game_high_score_save(SNAKE_FOLDER, high_score))
+        if (game_high_score_save(SNAKE_FOLDER, high_score))
+        {
+            printf("snake: saved high score %ld to %s/hiscore.txt\n", (long)high_score, SNAKE_FOLDER);
+        }
+        else
         {
             printf("snake: couldn't save the high score (no SD card?)\n");
         }

@@ -1,151 +1,69 @@
-
 # ECE 362 Handheld Game Console
 
-## Project Description
+The demo runs native Snake on a Purdue RP2350 Proton development board with breadboard wiring. One KY-023 joystick steers, two buttons control the game, and an optional MPU adds tilt control. The console reads the level and settings from a microSD card and writes the best score there. A built-in level also works with the card removed. The KiCad files describe a separate board design.
 
-An RP2350-based handheld gaming console developed for Purdue University's ECE 362 Microprocessor Systems and Interfacing course.
+## Breadboard wiring
 
-The console features a 2.8-inch SPI TFT LCD, microSD card storage, motion controls, dual analog joysticks, a D-pad, action buttons, PWM haptic feedback, and audio output through a passive buzzer.
+GPIO numbers are Proton GPIO labels. Power the Proton through its USB connector and connect the breadboard ground rails to Proton GND. Use 3.3 V logic throughout. The TFT and its card slot have separate SPI signal headers.
 
-## Project Objectives
-
-### 1. Game Display (SPI)
-- Interface with a 2.8-inch ILI9341 TFT LCD (240 × 320).
-- Display game graphics, menus, and user interfaces.
-- Implement SPI communication for screen updates.
-
-### 2. Game Storage (SPI)
-- Interface with a microSD card for external storage.
-- Implement file reading for game assets and data.
-
-### 3. Motion Control (I2C)
-- Interface with the MPU motion sensor using I2C.
-- Read accelerometer and gyroscope data.
-- Implement motion-based game controls.
-
-### 4. Audio and Haptic Feedback (PWM)
-- Generate sound effects using a passive buzzer.
-- Control vibration motors using PWM.
-- Implement adjustable vibration intensity for game events.
-
-## Additional Features
-
-- Dual analog joysticks
-- D-pad and tactile action buttons
-- Custom PCB designed using KiCad
-- Modular firmware using the Raspberry Pi Pico SDK
-
-## First Game: Snake
-
-Snake's code is built into the firmware; its level, settings and high score live on the microSD card. Without a card it still runs with a built-in bordered level and default settings.
-
-### Controls
-
-| Input | Menu | Snake |
+| Peripheral | Proton GPIO → peripheral | Power, ground and other connections |
 |---|---|---|
-| Joystick (left stick header) | move up/down | turn (turning straight back is ignored) |
-| Tilt left/right/forward/back | | turn, when the joystick is centered |
-| Tilt forward/back | | also speeds up / slows down |
-| A (SW101, GPIO30) | play | start, resume, play again |
-| B (SW102, GPIO29) | | pause, back to the menu |
+| KY-023 joystick | 40 → VRx (ADC0), 41 → VRy (ADC1) | VCC → 3V3, GND → GND. Leave SW open. Keep the stick centered at boot. |
+| A button | 4 → one switch contact | Opposite switched contact → GND. Firmware enables the pull-up. |
+| B button | 1 → one switch contact | Opposite switched contact → GND. Both buttons close to ground when pressed. |
+| MPU breakout, I2C0 | 36 → SDA, 37 → SCL | VCC → 3V3, GND → GND, AD0 → GND for address 0x68. On an SPI-capable MPU, nCS → 3V3 for I2C. Use bus pull-ups to 3V3. INT is unused. The bench sensor returned WHO_AM_I 0x70. |
+| ILI9341 TFT, SPI1 | 10 → SCK, 11 → SDI/MOSI, 15 → CS, 12 → D/C, 14 → RESET, 9 → backlight control | Module VCC → 3V3, GND → GND. The design drives LED through 1 kΩ from GPIO9. If using a higher-current backlight, use its driver enable. Touch and LCD SDO are unused. |
+| TFT microSD socket, SPI0 | 18 → SD_SCK, 19 → SD_MOSI/DI, 16 ← SD_MISO/DO, 22 → SD_CS | The onboard socket shares the TFT module supply and GND. A separate 3.3 V socket module needs its own 3V3 and common GND connections. |
+| Passive buzzer | 23 → 100 Ω → positive terminal of a GPIO-compatible passive piezo | Negative terminal → GND. If using a powered driver module, connect GPIO23 to its logic input and power it according to its label. |
+| One 1027 coin motor | 21 → 100 Ω → logic-level NMOS gate. GPIO25 mirrors the haptic output and can stay open. | Motor + → rated 3.0–3.3 V supply sized for startup current, motor − → drain, source → common GND. Use a 100 kΩ gate pull-down and a flyback diode across the motor, stripe toward motor +. |
+| USB / debug probe | Proton USB for power and serial. Optional Picoprobe SWDIO → SWDIO, SWCLK → SWCLK | Probe GND → Proton GND. Use the Proton USB serial port at 115200 for logs. |
 
-SW101/SW102 (bottom-left pair) and the stick clicks are read but not used yet. There is no D-pad cross on the board.
+Before powering the feedback circuit, check that the motor wire previously moved to GPIO23 has been returned to the **GPIO21 driver input**. Only the buzzer channel should use GPIO23. The motor supply for this breadboard is the rated motor voltage, including at full PWM duty. A second stick, stick clicks, and extra switches can all be left disconnected. [TFT module guide](https://shillehtek.com/blogs/shillehtek-product-manuals/2-8-spi-tft-lcd-touch-screen-module-240x320-ili9341-for-arduino-manual) · [Motor wiring guide](https://shillehtek.com/blogs/shillehtek-product-manuals/coin-vibration-motor-1027-arduino-esp32-manual)
 
-### SD card
+## Playing Snake
 
-Format the card **FAT32** (exFAT is turned off in the firmware) and copy the contents of [`sdcard/`](sdcard/) onto it:
+Keep the board still and level during the one-second gyro calibration. Press **A** to select Snake, then release and press **A** again to start. Move the joystick to turn. With the stick centered, tilt can steer. Forward/back tilt also changes speed. **B** pauses, **A** resumes, and **B** from pause returns to the menu. After a crash, **A** plays again and **B** returns to the menu. A food pickup and the end of a round trigger the existing PWM sound and motor patterns. A failed gyro setup leaves joystick control available.
 
-```text
-SD card (FAT32)
-├── snake/
-│   ├── game.cfg       settings (key=value text, # = comment)
-│   ├── level1.txt     the level, editable in any text editor
-│   └── hiscore.txt    created by the game when a high score is beaten
-└── games/             Game Boy ROMs (.gb), for the emulator (not in the menu yet)
-```
+## Prepare the microSD card
 
-File names must be 8.3 (`level1.txt`, `TETRIS.GB`): long file names are turned off in the firmware.
+1. Back up the card before formatting. Use a single FAT32 partition on an MBR-partitioned card. A 4–32 GB SDHC card is convenient. Long filenames and exFAT are disabled in this build.
+2. Copy the **contents** of the repository's `sdcard/` directory to the root of the FAT32 volume. Check for the following paths, with no extra `sdcard` directory at the root.
 
-`game.cfg`:
+   ```text
+   snake/
+     game.cfg
+     level1.txt
+     hiscore.txt     (optional; created after the first positive record)
+   ```
 
-```text
-name=Snake            shown in the menu
-start_speed_ms=150    ms per square at the start (20-1000)
-speed_up_ms=5         how much faster per food (0-200)
-min_speed_ms=60       fastest it can get (20-1000)
-```
+3. Use plain ASCII text and 8.3 filenames. Put each setting on its own line in `game.cfg`; put comments on separate lines beginning with `#`. The supplied settings are:
 
-Missing or invalid values keep the built-in ones.
+   ```ini
+   name=Snake
+   start_speed_ms=150
+   speed_up_ms=5
+   min_speed_ms=60
+   ```
 
-`level1.txt` is a 32 × 24 grid of characters (10 px squares fill the 320 × 240 screen): `#` = wall, `S` = where the head starts (the snake starts heading right, so the two squares left of `S` must be free), anything else = empty. Row 0 is always wall because it holds the score bar. If the file is missing or the start is blocked, Snake uses the built-in level.
+4. Use 24 rows of 32 characters in `level1.txt`. Use `#` for a wall, `.` for open space and `S` for the head. Row zero is the score bar. Leave two clear squares immediately left of the head for its body and at least one additional empty square for food. LF and CRLF line endings both work.
+5. Eject the card from the computer, insert it in the TFT socket with the Proton off, then power up. The console mounts it once at boot. After inserting or changing a card, reset the Proton. A failed mount selects the built-in fallback for that boot.
 
-### How it plays
+## Demonstrate SPI reads and writes
 
-- **Movement:** the snake moves one square every `start_speed_ms`, which gets `speed_up_ms` shorter each time it eats (down to `min_speed_ms`).
-- **Tilt:** with the joystick centered, tilting the board steers the snake. Tilting forward also speeds it up and tilting back slows it down; level keeps the normal speed.
-- **Eating:** grow by one, score goes up, short beep and a short buzz.
-- **Game over:** hitting a wall or yourself plays a low tone and a long buzz, and saves `hiscore.txt` if the score was beaten. The menu shows the saved high score.
+1. On a demo copy of the card, change `name=Snake` to `name=Demo Snake` and `start_speed_ms=150` to `start_speed_ms=250`. Boot with the card inserted. Show **SD card OK**, the changed menu name, and the interior walls in the supplied map. The built-in level only has a border. USB serial also reports `snake: loaded level1.txt` when the game starts.
+2. Begin with no `hiscore.txt` on the demo copy, or a file containing `0`. Collect food and finish the round. The game writes the record at **round end**. Return to the menu and show the new HI value. USB serial prints the saved score and filename after the write and close succeed.
+3. Power-cycle and show the same HI in the menu **before playing again**. Power off, move the card to the computer, and open `snake/hiscore.txt` to show the same decimal value. A missing card should instead boot to **Snake** and the bordered fallback level. File timestamps come from a fixed firmware date, so compare the contents.
+4. For a predictable one-apple write demo, use a spare copy of the level. Fill all 24 rows with 32 walls each. On the second row replace columns 2–5 (counting from 1) with `..S.`. The only food square is immediately right of the head. Keep the board level and start the round. The first step earns and saves a score of 1 if the previous record was zero. Restore the supplied map for normal play.
 
-Only the squares that change (new head, old tail, food) are redrawn each step, so no full-screen frame buffer is needed.
+## Build and final hardware check
 
-## Building and Testing
+Build all four environments locally with `pio run -e proton -e test_display -e test_input -e test_sd`. Each test environment produces a separate firmware image. After an approved upload, select the Proton's own USB port in the serial monitor. For the test images, open it within 15 seconds of reset to catch startup output.
 
-```sh
-pio run                              # build everything
-pio run -e proton -t upload          # flash the console (menu + Snake)
-pio run -e test_display -t upload    # screen only: colors, orientation, text
-pio run -e test_sd -t upload         # SD card only (results on the serial monitor)
-pio run -e test_input -t upload      # buttons, sticks, gyro, buzzer, motors (serial monitor)
-pio device monitor                   # serial output, 115200 baud
-```
+- **Display** — `test_display` should show the color, text, and orientation patterns.
+- **Input and feedback** — `test_input` should log independent A/B presses and releases, stick directions, and tilt. Listen for the startup beep and feel the motor pulse. A serial message alone cannot verify either actuator.
+- **Storage** — reserve `sdtest.txt` in the card root for `test_sd`. It creates or overwrites that scratch file, reads it back, then deletes it. Expect a capacity, a successful mount and matching readback.
+- **Console** — run the SPI demonstration above with `proton`. Check start, steering, pause, resume, pickup, crash, and score after power-cycle. Separately boot with the card removed and with the gyro disconnected to check fallback play.
 
-Each test program checks one part of the hardware on its own, so a problem can be traced to one part.
+## Team
 
-## Firmware Structure
-
-```text
-platformio.ini             build settings (sources in firmware/src)
-sdcard/                    copy its contents onto the microSD card
-firmware/src/
-├── main.c                 boot screen + 30 fps game loop (or a test program, see above)
-├── pins.h                 every pin number (matches the KiCad schematic)
-├── *.h                    all headers live here (chardisp.h and queue.h are old lab files, unused)
-├── audio.c                buzzer (PWM)
-├── buttons.c              switches + stick clicks, debounced
-├── gyro.c                 MPU-9250 over I2C0, tilt as a stick
-├── haptic.c               both vibration motors (PWM), haptic_pulse()
-├── joystick.c             both sticks (ADC)
-├── app/
-│   ├── game.c             game table + menu <-> playing
-│   ├── menu.c             game picker
-│   └── game_files.c       game.cfg / hiscore.txt on the SD card
-├── games/
-│   └── snake/snake.c
-├── drivers/display/
-│   └── display.c          ILI9341 over SPI1: init, fill, rect, text
-├── sd/
-│   ├── sd_card.c          SD card over SPI0
-│   └── fatfs/             FatFs R0.15 + diskio.c glue
-├── game_library/          scans 0:/games for .gb ROMs (not in the menu yet)
-├── emulator/              Peanut-GB + ROM loader (not hooked up yet)
-└── tests/                 the hardware test programs
-```
-
-## Development Tools
-
-- **Microcontroller:** Raspberry Pi RP2350
-- **Programming Language:** C
-- **Framework:** Raspberry Pi Pico SDK
-- **Build System:** PlatformIO
-- **PCB Design:** KiCad
-
-## Team Members
-
-- Pierson Darling
-- Tejas Menmow
-- Tristan Paul
-- Alex Chen
-
-## Project Status
-
-In development — Fall 2026.
+Pierson Darling, Tejas Menmow, Tristan Paul, and Alex Chen — Purdue ECE 362, Fall 2026.

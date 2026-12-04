@@ -93,9 +93,13 @@ static bool boot(void)
     bool gyro_ok = gyro_set();   // calibrates "level" for about a second
     gyro_set_steering(true);     // tilt steers when the joystick is centered (and changes Snake's speed)
     display_draw_text(BOOT_TEXT_X, 24, "             ", COLOR_GRAY, COLOR_BLACK, 1);
-    boot_status("Gyro", gyro_ok ? "OK" : "not found", gyro_ok);
+    boot_status("Gyro", gyro_ok ? "OK" : "unavailable", gyro_ok);
 
     FRESULT sd_result = f_mount(&sd_fs, "0:", 1);
+    if (sd_result != FR_OK) {
+        // Unregister the volume so later file opens cannot retry a failed boot mount.
+        f_unmount("0:");
+    }
     char sd_text[24];
     snprintf(sd_text, sizeof sd_text, sd_result == FR_OK ? "OK" : "no card (%d)", sd_result);
     boot_status("SD card", sd_text, sd_result == FR_OK);
