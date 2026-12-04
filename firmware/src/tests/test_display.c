@@ -25,7 +25,7 @@ static void show_solid(uint16_t color, const char *name)
     display_fill_screen(color);
     int64_t fill_us = absolute_time_diff_us(start, get_absolute_time());
 
-    printf("  %-5s fill: %lld us (%.1f fills/s)\n", name, fill_us, 1e6 / (double)fill_us);
+    printf("  %-5s fill: %ld us (%.1f fills/s)\n", name, (long)fill_us, 1e6 / (double)fill_us);   // the Pico printf has no %lld
     sleep_ms(STEP_MS);
 }
 
@@ -90,7 +90,7 @@ void test_display_run(void)
 
     absolute_time_t start = get_absolute_time();
     display_init();
-    printf("display_init took %lld ms\n", absolute_time_diff_us(start, get_absolute_time()) / 1000);
+    printf("display_init took %ld ms\n", (long)(absolute_time_diff_us(start, get_absolute_time()) / 1000));
 
     for (int round = 1; ; round++)
     {
