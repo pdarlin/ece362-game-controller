@@ -91,6 +91,7 @@ static bool boot(void)
 
     display_draw_text(BOOT_TEXT_X, 24, "Hold still...", COLOR_GRAY, COLOR_BLACK, 1);
     bool gyro_ok = gyro_set();   // calibrates "level" for about a second
+    gyro_set_steering(false);    // tilt only changes Snake's speed; the joystick steers
     display_draw_text(BOOT_TEXT_X, 24, "             ", COLOR_GRAY, COLOR_BLACK, 1);
     boot_status("Gyro", gyro_ok ? "OK" : "not found", gyro_ok);
 
@@ -111,8 +112,6 @@ int main(void)
     game_init();
 
     game_input_t input = {0};
-    uint16_t pressed_since_frame  = 0;   // buttons.pressed only covers one 5 ms read,
-    uint16_t released_since_frame = 0;   // so collect them until the next frame
 
     absolute_time_t next_input = get_absolute_time();
     absolute_time_t next_frame = next_input;
@@ -129,8 +128,7 @@ int main(void)
         }
 
         buttons_read();
-        pressed_since_frame  |= buttons.pressed;
-        released_since_frame |= buttons.released;
+        buttons_react();   // buttons.pressed only covers one 5 ms read: save it until the next frame
         audio_update();
         haptic_update();
 
@@ -151,25 +149,17 @@ int main(void)
         }
 
         joystick_read();
+        joystick_react();   // stick -> one D-pad direction
 
         if (gyro_ok && gyro_read())
         {
             gyro_react();
         }
 
-        input.held     = buttons.held;
-        input.pressed  = pressed_since_frame;
-        input.released = released_since_frame;
-        pressed_since_frame  = 0;
-        released_since_frame = 0;
-
-        input.left_x  = joysticks.left_stick_x;
-        input.left_y  = joysticks.left_stick_y;
-        input.right_x = joysticks.right_stick_x;
-        input.right_y = joysticks.right_stick_y;
-        input.tilt_x  = gyro_ok ? stick_left_right   : 0;
-        input.tilt_y  = gyro_ok ? stick_forward_back : 0;
-        input.gyro_ok = gyro_ok;
+        //fill in this frame's input (joystick before gyro: gyro_send looks at the stick)
+        buttons_send(&input);
+        joystick_send(&input);
+        gyro_send(&input);
 
         game_update(&input, dt_ms);
         game_draw();
