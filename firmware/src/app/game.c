@@ -7,6 +7,7 @@
 #include "game.h"
 #include "game_files.h"
 #include "snake.h"
+#include "haptic.h"
 
 
 //list every game the console can run
@@ -91,6 +92,11 @@ void game_init(void)
 //UPDATE GAME 30x per second
 void game_update(const game_input_t *in, uint32_t dt_ms)
 {
+    //ends buzzes on time and moves the apple/death patterns along.
+    //Done here so it works for every game even if main.c forgets to call it.
+    //(Calling it from main.c as well is fine.)
+    haptic_update();
+
     switch(screen)
     {
         case SCREEN_MENU:
