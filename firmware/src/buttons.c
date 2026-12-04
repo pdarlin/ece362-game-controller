@@ -11,18 +11,24 @@
 #include "pico/stdlib.h"
 #include "hardware/gpio.h"
 #include "buttons.h"
+#include "pins.h"
 
 
 //Pins
 //Buttons are wired pin -> button -> GND (active low, internal pull-ups) "change pins here as needed"
-#define DPAD_UP_PIN           10
-#define DPAD_DOWN_PIN         11
-#define DPAD_LEFT_PIN         12
-#define DPAD_RIGHT_PIN        13
-#define BUTTON_A_PIN          14
-#define BUTTON_B_PIN          15
-#define LEFT_STICK_CLICK_PIN  27  // the "SW" pin on the left joystick module
-#define RIGHT_STICK_CLICK_PIN 28  // the "SW" pin on the right joystick module
+//The PCB has no D-pad cross: its four switches are two pairs (pin numbers are in pins.h).
+//  bottom-left pair: SW101 (outer) and SW102 (inner) -> spare, reported as D-pad left/right
+//  top-right pair:   SW103 (inner) = B, SW104 (outer) = A
+//Steering comes from the left stick, so D-pad up/down have no switch.
+#define NO_PIN                0xFF
+#define DPAD_UP_PIN           NO_PIN
+#define DPAD_DOWN_PIN         NO_PIN
+#define DPAD_LEFT_PIN         DPAD_SW1_PIN        // GPIO30, SW101
+#define DPAD_RIGHT_PIN        DPAD_SW2_PIN        // GPIO29, SW102
+#define BUTTON_A_PIN          DPAD_SW4_PIN        // GPIO1,  SW104
+#define BUTTON_B_PIN          DPAD_SW3_PIN        // GPIO4,  SW103
+#define LEFT_STICK_CLICK_PIN  JOYSTICK_L_SW_PIN   // GPIO26, the "SW" pin on the left joystick module
+#define RIGHT_STICK_CLICK_PIN JOYSTICK_R_SW_PIN   // GPIO3,  the "SW" pin on the right joystick module
 
 //Tuning
 #define BUTTONS_PERIOD_MS     5   // 200 Hz update rate
@@ -59,6 +65,11 @@ static uint16_t read_buttons_raw(void)
 
     for (int button = 0; button < NUM_BUTTONS; button++)
     {
+        if (button_pins[button] == NO_PIN)
+        {
+            continue;   // no switch on the board for this one
+        }
+
         bool pin_is_low = ((pin_levels >> button_pins[button]) & 1u) == 0;
 
         if (pin_is_low)   // active low: pressed pulls the pin to GND
@@ -118,10 +129,16 @@ void buttons_set(void)
     //set button pins as inputs with pull-ups
     for (int button = 0; button < NUM_BUTTONS; button++)
     {
+        disagree_count[button] = 0;
+
+        if (button_pins[button] == NO_PIN)
+        {
+            continue;
+        }
+
         gpio_init(button_pins[button]);
         gpio_set_dir(button_pins[button], GPIO_IN);
         gpio_pull_up(button_pins[button]);
-        disagree_count[button] = 0;
     }
 
     debounced_held = 0;

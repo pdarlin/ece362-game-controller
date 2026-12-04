@@ -11,15 +11,16 @@
 #include "pico/stdlib.h"
 #include "hardware/adc.h"
 #include "joystick.h"
+#include "pins.h"
 
 
 //Pins
 //Joystick axes must be ADC pins. On the RP2350B, ADC channel n is GP(40 + n). "Chage pins here"
 #define ADC_FIRST_PIN        40
-#define LEFT_STICK_X_PIN     40   // ADC0
-#define LEFT_STICK_Y_PIN     41   // ADC1
-#define RIGHT_STICK_X_PIN    42   // ADC2
-#define RIGHT_STICK_Y_PIN    43   // ADC3
+#define LEFT_STICK_X_PIN     JOYSTICK_L_X_PIN   // GPIO40 = ADC0
+#define LEFT_STICK_Y_PIN     JOYSTICK_L_Y_PIN   // GPIO41 = ADC1
+#define RIGHT_STICK_X_PIN    JOYSTICK_R_X_PIN   // GPIO45 = ADC5
+#define RIGHT_STICK_Y_PIN    JOYSTICK_R_Y_PIN   // GPIO47 = ADC7
 
 //Tuning
 #define ADC_MAX_COUNTS         4095  // 12-bit ADC

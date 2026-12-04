@@ -7,14 +7,15 @@
 #include "hardware/i2c.h"
 #include "hardware/gpio.h"
 #include "gyro.h"
+#include "pins.h"
  
  
 //Global constants kept in one place so they are quick to change
  
 //Pins and bus
 #define GYRO_I2C       i2c0
-#define GYRO_SDA_PIN   32      // or GP40 (not GP28/29: GP29 is the LCD's SPI CSn)
-#define GYRO_SCL_PIN   33      // or GP41
+#define GYRO_SDA_PIN   MPU_SDA_PIN   // GPIO36 (I2C0 SDA)
+#define GYRO_SCL_PIN   MPU_SCL_PIN   // GPIO37 (I2C0 SCL)
 #define GYRO_I2C_HZ    400000  // MPU-6050 max is 400 kHz (RP2350 max could do 1 MHz)
  
 //MPU Registers (names kept the same as the MPU-6050 register map)
@@ -116,9 +117,9 @@ bool gyro_set(void)
         return false;
     }
  
-    if (who_am_i != 0x68)
+    if (who_am_i != 0x68 && who_am_i != 0x71)   // 0x68 = MPU-6050, 0x71 = MPU-9250
     {
-        printf("GY-521: WHO_AM_I = 0x%02X (expected 0x68, may be a clone chip)\n", who_am_i);
+        printf("GY-521: WHO_AM_I = 0x%02X (expected 0x68 or 0x71, may be a clone chip)\n", who_am_i);
     }
  
     //configure

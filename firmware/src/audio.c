@@ -2,8 +2,9 @@
 #include "pico/stdlib.h"
 #include "hardware/pwm.h"
 #include "hardware/clocks.h"
+#include "pins.h"
 
-#define AUDIO_PIN 12
+#define AUDIO_PIN BUZZER_PIN   // GPIO23
 #define AUDIO_CLKDIV 125.0f
 
 static uint audio_slice;
