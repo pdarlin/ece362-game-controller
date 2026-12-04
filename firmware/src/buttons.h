@@ -3,20 +3,15 @@
 
 #include <stdint.h>
 #include <stdbool.h>
+#include "game.h"
 
 // Uncomment to print button presses/releases to the Serial Monitor
 // #define BUTTONS_DEBUG
 
-// Each button gets one bit in the held/pressed/released masks below.
+// Only two buttons now. Each gets one bit in the held/pressed/released masks.
 typedef enum {
-    BTN_DPAD_UP = 0,
-    BTN_DPAD_DOWN,
-    BTN_DPAD_LEFT,
-    BTN_DPAD_RIGHT,
-    BTN_A,
-    BTN_B,
-    BTN_LEFT_STICK,    // clicking the left stick down
-    BTN_RIGHT_STICK,   // clicking the right stick down
+    BTN_A = 0,      // accept / yes
+    BTN_B,          // decline / no
     NUM_BUTTONS
 } button_id_t;
 
@@ -30,9 +25,10 @@ typedef struct {
 
 extern buttons_state_t buttons;
 
-void buttons_set(void);     // pins as inputs with pull-ups
-void buttons_read(void);    // sample + debounce, update `buttons`
-void buttons_react(void);   // send button events to the game
-void buttons_task(void);    // infinite 200 Hz read/react loop
+void buttons_set(void);                  // pins as inputs with pull-ups
+void buttons_read(void);                 // sample + debounce, update `buttons`
+void buttons_react(void);                // save presses/releases until the game collects them
+void buttons_send(game_input_t *in);     // fill in->held/pressed/released (once per frame)
+void buttons_task(void);                 // infinite 200 Hz read/react loop (for testing)
 
 #endif
