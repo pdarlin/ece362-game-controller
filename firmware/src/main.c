@@ -132,6 +132,7 @@ int main(void)
         pressed_since_frame  |= buttons.pressed;
         released_since_frame |= buttons.released;
         audio_update();
+        haptic_update();
 
         if (!time_reached(next_frame))
         {

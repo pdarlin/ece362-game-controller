@@ -6,6 +6,7 @@
 #include "pico/stdlib.h"
 #include "buttons.h"
 #include "audio.h"
+#include "haptic.h"
 #include "display.h"
 #include "menu.h"
 
@@ -46,6 +47,10 @@
 #define SELECT_MS   60
 #define ERROR_HZ    200
 #define ERROR_MS    120
+
+//Buzz when a game is picked (intensity 0-100, length ms)
+#define SELECT_BUZZ      50
+#define SELECT_BUZZ_MS   40
 
 
 //Private state
@@ -227,8 +232,7 @@ int menu_update(const game_input_t *in)
         if (menu_items[selected].available)
         {
             audio_play_tone(SELECT_HZ, SELECT_MS);
-            //TODO:
-            //add a short buzz here once haptic has a pulse function
+            haptic_pulse(SELECT_BUZZ, SELECT_BUZZ_MS);
             return selected;
         }
 

@@ -56,7 +56,6 @@ void test_input_run(void)
     int8_t last_tilt_x = 0, last_tilt_y = 0;
     absolute_time_t next_read  = get_absolute_time();
     absolute_time_t next_print = next_read;
-    absolute_time_t buzz_off   = nil_time;
 
     for (;;)
     {
@@ -65,6 +64,7 @@ void test_input_run(void)
 
         buttons_read();
         audio_update();
+        haptic_update();
 
         for (int button = 0; button < NUM_BUTTONS; button++)
         {
@@ -81,17 +81,7 @@ void test_input_run(void)
         if (buttons.pressed & BUTTON_BIT(BTN_A))          audio_play_tone(1000, 80);
         if (buttons.pressed & BUTTON_BIT(BTN_LEFT_STICK))  audio_play_tone(400, 80);
         if (buttons.pressed & BUTTON_BIT(BTN_RIGHT_STICK)) audio_play_tone(1600, 80);
-        if (buttons.pressed & BUTTON_BIT(BTN_B))
-        {
-            haptic_start(80);
-            buzz_off = make_timeout_time_ms(BUZZ_MS);
-        }
-
-        if (!is_nil_time(buzz_off) && time_reached(buzz_off))
-        {
-            haptic_stop();
-            buzz_off = nil_time;
-        }
+        if (buttons.pressed & BUTTON_BIT(BTN_B))   haptic_pulse(80, BUZZ_MS);
 
         if (!time_reached(next_print))
         {

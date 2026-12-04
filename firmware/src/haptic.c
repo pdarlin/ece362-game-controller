@@ -7,6 +7,7 @@ static const uint haptic_pins[] = { HAPTIC_LEFT_PIN, HAPTIC_RIGHT_PIN };   // GP
 #define NUM_MOTORS (sizeof haptic_pins / sizeof haptic_pins[0])
 
 static bool haptic_active = false;
+static uint64_t pulse_end_us = 0;   // 0 = no pulse running
 
 static void set_level(uint16_t level) {
     for (uint motor = 0; motor < NUM_MOTORS; motor++) {
@@ -27,6 +28,8 @@ void haptic_init(void) {
 }
 
 void haptic_start(uint8_t intensity) {
+    pulse_end_us = 0; // runs until haptic_stop
+
     if (intensity > 100) {
         intensity = 100; // Set intensity at 100%
     }
@@ -44,8 +47,23 @@ void haptic_start(uint8_t intensity) {
 void haptic_stop(void) {
     set_level(0); // Set duty cycle to 0%
     haptic_active = false;
+    pulse_end_us = 0;
 }
 
 bool haptic_is_active(void) {
     return haptic_active;
+}
+
+void haptic_pulse(uint8_t intensity, uint32_t duration_ms) {
+    if (duration_ms == 0) {
+        return;
+    }
+    haptic_start(intensity);
+    pulse_end_us = time_us_64() + (uint64_t)duration_ms * 1000;
+}
+
+void haptic_update(void) {
+    if (pulse_end_us != 0 && time_us_64() >= pulse_end_us) {
+        haptic_stop();
+    }
 }
