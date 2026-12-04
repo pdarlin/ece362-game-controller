@@ -230,6 +230,9 @@ sd_status_t sd_card_init(void)
     gpio_set_function(SD_PIN_MOSI,GPIO_FUNC_SPI);
     gpio_set_function(SD_PIN_MISO, GPIO_FUNC_SPI);
 
+    //the card's DO line floats until the card is in SPI mode; the TFT module's slot may not have its own pull-up
+    gpio_pull_up(SD_PIN_MISO);
+
     //config chip select
     gpio_init(SD_PIN_CS);
     gpio_put(SD_PIN_CS,1);

@@ -5,13 +5,16 @@
 #include <stdint.h>
 #include <stdbool.h>
 
-// spi (SPI1) config
-#define SD_SPI_PORT spi1
+#include "pins.h"
 
-#define SD_PIN_SCK  10
-#define SD_PIN_MOSI 11
-#define SD_PIN_MISO 12
-#define SD_PIN_CS   13
+// spi (SPI0) config - the card slot on the back of the TFT module, wired by hand.
+// SPI1 belongs to the screen, so the card gets its own bus.
+#define SD_SPI_PORT spi0
+
+#define SD_PIN_SCK  SD_SCK_PIN    // GPIO18 (SPI0 SCK)
+#define SD_PIN_MOSI SD_MOSI_PIN   // GPIO19 (SPI0 TX)
+#define SD_PIN_MISO SD_MISO_PIN   // GPIO16 (SPI0 RX)
+#define SD_PIN_CS   SD_CS_PIN     // GPIO22 (plain GPIO, driven by the driver)
 
 #define SD_SECTOR_SIZE 512
 
