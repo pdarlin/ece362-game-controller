@@ -1,5 +1,4 @@
-//TODO:
-//get the ILI9341 screen talking over SPI1 and drawing stuff
+//ILI9341 320x240 TFT over SPI1 (pins in pins.h)
 
 //include other files
 #include <stdint.h>
@@ -13,11 +12,21 @@
 
 //SPI bus (GP10 / GP11 are SPI1's pins)
 #define TFT_SPI         spi1
+#define TFT_SPI_HZ      25000000   // 150 MHz / 6 exactly; drop to 10 MHz if the picture is garbled
+
+//Screen orientation (MADCTL register): MV swaps x/y for landscape, BGR because the panel's
+//color filter is blue-green-red. If the picture is upside down, use 0xE8 (MX | MY | MV | BGR).
+#define TFT_MADCTL      0x28
 
 //ILI9341 commands used by the drawing helpers
 #define ILI9341_CASET   0x2A    // column address set (x range)
 #define ILI9341_PASET   0x2B    // page address set (y range)
 #define ILI9341_RAMWR   0x2C    // memory write (pixels follow)
+#define ILI9341_SWRESET 0x01    // software reset
+#define ILI9341_SLPOUT  0x11    // wake up from sleep
+#define ILI9341_DISPON  0x29    // turn the picture on
+#define ILI9341_MADCTL  0x36    // memory access control (orientation)
+#define ILI9341_PIXFMT  0x3A    // pixel format
 
 //Font: 5x7 dots, drawn in a 6x8 cell so characters and lines don't touch
 #define FONT_FIRST      ' '     // first character in the table
@@ -234,13 +243,92 @@ static void draw_char(int x, int y, unsigned char character, uint16_t fg, uint16
 }
 
 
+//ILI9341 startup commands: command, number of data bytes, data bytes...
+//Power, VCOM and gamma values are the common ILI9341 module settings.
+static const uint8_t init_commands[] =
+{
+    0xEF, 3, 0x03, 0x80, 0x02,
+    0xCF, 3, 0x00, 0xC1, 0x30,                    // power control B
+    0xED, 4, 0x64, 0x03, 0x12, 0x81,              // power on sequence
+    0xE8, 3, 0x85, 0x00, 0x78,                    // driver timing A
+    0xCB, 5, 0x39, 0x2C, 0x00, 0x34, 0x02,        // power control A
+    0xF7, 1, 0x20,                                // pump ratio
+    0xEA, 2, 0x00, 0x00,                          // driver timing B
+    0xC0, 1, 0x23,                                // power control 1
+    0xC1, 1, 0x10,                                // power control 2
+    0xC5, 2, 0x3E, 0x28,                          // VCOM control 1
+    0xC7, 1, 0x86,                                // VCOM control 2
+    ILI9341_MADCTL, 1, TFT_MADCTL,                // landscape 320x240
+    0x37, 2, 0x00, 0x00,                          // vertical scroll start = 0
+    ILI9341_PIXFMT, 1, 0x55,                      // 16 bits per pixel (RGB565)
+    0xB1, 2, 0x00, 0x18,                          // frame rate ~79 Hz
+    0xB6, 3, 0x08, 0x82, 0x27,                    // display function control
+    0xF2, 1, 0x00,                                // 3-gamma off
+    0x26, 1, 0x01,                                // gamma curve 1
+    0xE0, 15, 0x0F, 0x31, 0x2B, 0x0C, 0x0E, 0x08, 0x4E, 0xF1,
+              0x37, 0x07, 0x10, 0x03, 0x0E, 0x09, 0x00,   // positive gamma
+    0xE1, 15, 0x00, 0x0E, 0x14, 0x03, 0x11, 0x07, 0x31, 0xC1,
+              0x48, 0x08, 0x0F, 0x0C, 0x31, 0x36, 0x0F,   // negative gamma
+};
+
 //Setup the display
 void display_init(void)
 {
-    //TODO:
-    //set up spi1 and the SCK/MOSI pins, then make CS, DC and RST normal outputs (CS starts high).
-    //reset the screen (RST low for ~10 ms, then high and wait ~120 ms), send the ILI9341 startup
-    //commands (16-bit color, landscape 320x240, display on), and clear it to black.
+    //SPI1: mode 0, 8-bit. Only SCK and MOSI; the screen never sends anything back.
+    spi_init(TFT_SPI, TFT_SPI_HZ);
+    spi_set_format(TFT_SPI, 8, SPI_CPOL_0, SPI_CPHA_0, SPI_MSB_FIRST);
+    gpio_set_function(TFT_SCK_PIN, GPIO_FUNC_SPI);
+    gpio_set_function(TFT_MOSI_PIN, GPIO_FUNC_SPI);
+
+    //CS, DC, RST and the backlight are plain outputs
+    gpio_init(TFT_CS_PIN);
+    gpio_put(TFT_CS_PIN, 1);          // not selected yet
+    gpio_set_dir(TFT_CS_PIN, GPIO_OUT);
+
+    gpio_init(TFT_DC_PIN);
+    gpio_put(TFT_DC_PIN, 1);
+    gpio_set_dir(TFT_DC_PIN, GPIO_OUT);
+
+    gpio_init(TFT_RST_PIN);
+    gpio_put(TFT_RST_PIN, 1);
+    gpio_set_dir(TFT_RST_PIN, GPIO_OUT);
+
+    gpio_init(TFT_BL_PIN);
+    gpio_put(TFT_BL_PIN, 0);          // backlight off until the screen is cleared
+    gpio_set_dir(TFT_BL_PIN, GPIO_OUT);
+
+    //hardware reset: RST low 10 ms, then the chip needs 120 ms before it takes commands
+    sleep_ms(5);
+    gpio_put(TFT_RST_PIN, 0);
+    sleep_ms(10);
+    gpio_put(TFT_RST_PIN, 1);
+    sleep_ms(120);
+
+    tft_select();
+
+    tft_write_command(ILI9341_SWRESET);   // in case RST isn't wired, start from a known state
+    sleep_ms(150);
+
+    for (size_t i = 0; i < sizeof init_commands; )
+    {
+        uint8_t command = init_commands[i++];
+        uint8_t num_bytes = init_commands[i++];
+
+        tft_write_command(command);
+        tft_write_data(&init_commands[i], num_bytes);
+        i += num_bytes;
+    }
+
+    tft_write_command(ILI9341_SLPOUT);    // wake up; needs 120 ms before the next command
+    sleep_ms(120);
+    tft_write_command(ILI9341_DISPON);
+    sleep_ms(20);
+
+    tft_deselect();
+
+    //clear the random power-on pixels, then light it up
+    display_fill_screen(COLOR_BLACK);
+    gpio_put(TFT_BL_PIN, 1);
 }
 
 //Fill the whole screen with one color
@@ -323,4 +411,4 @@ void display_draw_text(int x, int y, const char *text, uint16_t fg, uint16_t bg,
 }
 
 //TODO:
-//once the screen turns on, add drawing stuff like fill rect, draw pixel, draw a bitmap and draw text or implement snake
+//add draw pixel and draw bitmap (title.bin) when a game needs them
