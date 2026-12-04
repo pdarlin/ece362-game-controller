@@ -5,13 +5,14 @@
 #include "pico/stdlib.h"
 #include "menu.h"
 #include "game.h"
+#include "game_files.h"
 #include "snake.h"
 
 
 //list every game the console can run
 typedef struct {
     const char *name;                                       // shown in the menu
-    const char *folder;                                     // its folder on the SD card
+    const char *folder;                                     // its folder on the SD card (game.cfg, hiscore.txt)
     void (*start)(void);                                    // load files, reset everything
     bool (*update)(const game_input_t *in, uint32_t dt_ms); // return false to go back to the menu
     void (*draw)(void);
@@ -19,7 +20,7 @@ typedef struct {
 
 static const game_entry_t games[] = //only snake for now
 {
-    { "Snake", "snake", snake_start, snake_update, snake_draw },
+    { "Snake", "0:/snake", snake_start, snake_update, snake_draw },
     //next game goes here
 };
 
@@ -35,19 +36,30 @@ typedef enum {
 static screen_t screen;
 static const game_entry_t *current_game;
 static menu_item_t menu_items[NUM_GAMES];
+static char menu_names[NUM_GAMES][24];   // names from game.cfg live here while the menu shows them
 
 
 static void build_menu_items(void)
 {
     for (int index = 0; index < NUM_GAMES; index++)
     {
-        menu_items[index].name = games[index].name;
-        menu_items[index].high_score = -1; //CURRENTLY NOT SAVED **HARDCODED
-        menu_items[index].available = true;
+        static game_cfg_t cfg;   // static: holds the whole file
+        int32_t high_score;
 
-        //TODO:
-        //once the SD card works, check games[index].folder for game.cfg / hiscore.txt here.
-        //use the name from game.cfg if there is one, and show the high score + save name
+        //name: "name=" in game.cfg, or the built-in one
+        game_cfg_load(games[index].folder, &cfg);
+        if (game_cfg_get_text(&cfg, "name", menu_names[index], sizeof menu_names[index]))
+        {
+            menu_items[index].name = menu_names[index];
+        }
+        else
+        {
+            menu_items[index].name = games[index].name;
+        }
+
+        //high score: hiscore.txt, or none shown
+        menu_items[index].high_score = game_high_score_load(games[index].folder, &high_score) ? high_score : -1;
+        menu_items[index].available = true;
     }
 }
 

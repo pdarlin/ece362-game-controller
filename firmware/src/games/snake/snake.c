@@ -9,7 +9,16 @@
 #include "audio.h"
 #include "haptic.h"
 #include "display.h"
+#include "game_files.h"
 #include "snake.h"
+
+
+//Files on the SD card (all optional: without a card Snake uses the defaults below)
+//  0:/snake/game.cfg     start_speed_ms, speed_up_ms, min_speed_ms
+//  0:/snake/level1.txt   32 x 24 characters: '#' = wall, 'S' = where the head starts, anything else = empty
+//  0:/snake/hiscore.txt  best score, written whenever it's beaten
+#define SNAKE_FOLDER    "0:/snake"
+#define LEVEL_FILE      "level1.txt"
 
 
 //Board: 32 x 24 squares of 10 px = the whole 320 x 240 screen.
@@ -22,10 +31,10 @@
 #define START_X         8       // where the head starts
 #define START_Y         12
 
-//Speed (ms per square: smaller = faster)
-#define START_STEP_MS        150
-#define SPEED_UP_MS          5      // gets this much faster per food
-#define MIN_STEP_MS          60     // fastest it can go
+//Speed (ms per square: smaller = faster). game.cfg can change the first three.
+#define START_STEP_MS        150    // start_speed_ms
+#define SPEED_UP_MS          5      // speed_up_ms: gets this much faster per food
+#define MIN_STEP_MS          60     // min_speed_ms: fastest it can go
 #define MAX_STEP_MS          300    // slowest it can go (gyro tilted all the way back)
 #define TILT_SPEED_PERCENT   50     // full tilt changes the speed by this much
 #define TILT_SPEED_SIGN      1      // flip to -1 if tilting forward slows it down
@@ -89,6 +98,12 @@ typedef struct {
 
 //Private state
 static uint8_t grid[GRID_H][GRID_W];
+static uint8_t level[GRID_H][GRID_W];    // walls of the current level, copied into grid every round
+static uint8_t start_x, start_y;         // where the head starts on this level
+static uint32_t start_step_ms = START_STEP_MS;   // settings (game.cfg or the defaults)
+static uint32_t speed_up_ms   = SPEED_UP_MS;
+static uint32_t min_step_ms   = MIN_STEP_MS;
+static uint32_t max_step_ms   = MAX_STEP_MS;
 static cell_t body[MAX_LENGTH];          // ring buffer, head at body[head_index]
 static uint16_t head_index;
 static uint16_t length;
@@ -103,10 +118,9 @@ static snake_state_t state;
 static uint32_t step_timer_ms;           // time since the last move
 static uint32_t base_step_ms;            // speed before the gyro adjusts it
 static int32_t score;
-static int32_t high_score = 0;           // kept while the console is on
+static int32_t high_score = 0;           // loaded from / saved to hiscore.txt
 static bool won;                         // filled the whole board
 
-static int32_t buzz_ms_left;
 static uint32_t random_state = 0x12345678;
 
 //Drawing bookkeeping: only squares that changed get redrawn
@@ -160,26 +174,6 @@ static void mark_dirty(uint8_t x, uint8_t y)
     }
 }
 
-//Buzz for a while without blocking (update_buzz turns it off)
-static void buzz(uint8_t intensity, int32_t duration_ms)
-{
-    haptic_start(intensity);
-    buzz_ms_left = duration_ms;
-}
-
-static void update_buzz(uint32_t dt_ms)
-{
-    if (buzz_ms_left > 0)
-    {
-        buzz_ms_left -= (int32_t)dt_ms;
-
-        if (buzz_ms_left <= 0)
-        {
-            haptic_stop();
-        }
-    }
-}
-
 
 //Put food on a random empty square. Returns false if the board is full.
 static bool place_food(void)
@@ -204,26 +198,141 @@ static bool place_food(void)
     return false;
 }
 
-//Set up the walls
-static void build_level(void)
+//Built-in level: a plain border
+static void use_default_level(void)
 {
-    memset(grid, CELL_EMPTY, sizeof grid);
+    memset(level, CELL_EMPTY, sizeof level);
 
     for (int x = 0; x < GRID_W; x++)
     {
-        grid[0][x]          = CELL_WALL;   // top (also the score bar)
-        grid[GRID_H - 1][x] = CELL_WALL;   // bottom
+        level[0][x]          = CELL_WALL;   // top (also the score bar)
+        level[GRID_H - 1][x] = CELL_WALL;   // bottom
     }
 
     for (int y = 0; y < GRID_H; y++)
     {
-        grid[y][0]          = CELL_WALL;   // left
-        grid[y][GRID_W - 1] = CELL_WALL;   // right
+        level[y][0]          = CELL_WALL;   // left
+        level[y][GRID_W - 1] = CELL_WALL;   // right
     }
 
-    //TODO:
-    //load the level from the SD card (snake/level1.txt, '#' = wall) with FatFs f_gets,
-    //and keep this border as the fallback when there's no card. row 0 has to stay wall (score bar)
+    start_x = START_X;
+    start_y = START_Y;
+}
+
+//The snake starts as START_LENGTH squares heading right, so the head and the squares to its left must be free
+static bool start_is_clear(int x, int y)
+{
+    if (y < 1 || y >= GRID_H || x < START_LENGTH - 1 || x >= GRID_W)
+    {
+        return false;
+    }
+
+    for (int i = 0; i < START_LENGTH; i++)
+    {
+        if (level[y][x - i] != CELL_EMPTY)
+        {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+//Load level1.txt from the card. Any problem -> the built-in border.
+static void load_level(void)
+{
+    static char text[GAME_FILE_MAX + 1];
+    int found_x = -1;
+    int found_y = -1;
+
+    use_default_level();
+
+    if (game_file_read(SNAKE_FOLDER, LEVEL_FILE, text, sizeof text) < 0)
+    {
+        printf("snake: no %s, using the built-in level\n", LEVEL_FILE);
+        return;
+    }
+
+    memset(level, CELL_EMPTY, sizeof level);
+
+    int x = 0;
+    int y = 0;
+
+    for (const char *next = text; *next != '\0'; next++)
+    {
+        if (*next == '\r')
+        {
+            continue;
+        }
+
+        if (*next == '\n')
+        {
+            x = 0;
+            y++;
+            continue;
+        }
+
+        if (x < GRID_W && y < GRID_H)   // longer lines / extra lines are ignored
+        {
+            if (*next == '#')
+            {
+                level[y][x] = CELL_WALL;
+            }
+            else if (*next == 'S')
+            {
+                found_x = x;
+                found_y = y;
+            }
+        }
+
+        x++;
+    }
+
+    for (int col = 0; col < GRID_W; col++)
+    {
+        level[0][col] = CELL_WALL;   // row 0 is the score bar, always wall
+    }
+
+    if (found_x < 0)
+    {
+        found_x = START_X;   // no 'S': use the usual spot
+        found_y = START_Y;
+    }
+
+    if (!start_is_clear(found_x, found_y))
+    {
+        printf("snake: %s start (%d, %d) is blocked, using the built-in level\n", LEVEL_FILE, found_x, found_y);
+        use_default_level();
+        return;
+    }
+
+    start_x = (uint8_t)found_x;
+    start_y = (uint8_t)found_y;
+    printf("snake: loaded %s, start (%d, %d)\n", LEVEL_FILE, found_x, found_y);
+}
+
+//Speeds from game.cfg (out-of-range values keep the defaults)
+static void load_settings(void)
+{
+    static game_cfg_t cfg;   // static: holds the whole file
+
+    game_cfg_load(SNAKE_FOLDER, &cfg);
+    start_step_ms = (uint32_t)game_cfg_get_int(&cfg, "start_speed_ms", START_STEP_MS, 20, 1000);
+    speed_up_ms   = (uint32_t)game_cfg_get_int(&cfg, "speed_up_ms", SPEED_UP_MS, 0, 200);
+    min_step_ms   = (uint32_t)game_cfg_get_int(&cfg, "min_speed_ms", MIN_STEP_MS, 20, 1000);
+
+    if (min_step_ms > start_step_ms)
+    {
+        min_step_ms = start_step_ms;
+    }
+
+    max_step_ms = (start_step_ms > MAX_STEP_MS) ? start_step_ms : MAX_STEP_MS;
+}
+
+//Set up the walls for a new round
+static void build_level(void)
+{
+    memcpy(grid, level, sizeof grid);
 }
 
 //Fresh board, fresh snake
@@ -231,12 +340,12 @@ static void reset_round(void)
 {
     build_level();
 
-    //snake starts as a short line heading right, head at START_X
+    //snake starts as a short line heading right, head at the level's start square
     for (int i = 0; i < START_LENGTH; i++)
     {
-        body[i].x = (uint8_t)(START_X - (START_LENGTH - 1) + i);
-        body[i].y = START_Y;
-        grid[START_Y][body[i].x] = CELL_BODY;
+        body[i].x = (uint8_t)(start_x - (START_LENGTH - 1) + i);
+        body[i].y = start_y;
+        grid[start_y][body[i].x] = CELL_BODY;
     }
 
     head_index = START_LENGTH - 1;
@@ -249,7 +358,7 @@ static void reset_round(void)
 
     score         = 0;
     won           = false;
-    base_step_ms  = START_STEP_MS;
+    base_step_ms  = start_step_ms;
     step_timer_ms = 0;
 
     full_redraw = true;   // set before place_food so it doesn't fill the dirty list
@@ -324,14 +433,14 @@ static uint32_t current_step_ms(const game_input_t *in)
         step_ms -= step_ms * tilt * TILT_SPEED_PERCENT / (100 * 127);
     }
 
-    if (step_ms < MIN_STEP_MS)
+    if (step_ms < (int32_t)min_step_ms)
     {
-        step_ms = MIN_STEP_MS;
+        step_ms = (int32_t)min_step_ms;
     }
 
-    if (step_ms > MAX_STEP_MS)
+    if (step_ms > (int32_t)max_step_ms)
     {
-        step_ms = MAX_STEP_MS;
+        step_ms = (int32_t)max_step_ms;
     }
 
     return (uint32_t)step_ms;
@@ -350,12 +459,14 @@ static void game_over(bool board_full)
         high_score = score;
         hud_dirty  = true;
 
-        //TODO:
-        //save the new high score to the SD card (snake/hiscore.txt) with FatFs
+        if (!game_high_score_save(SNAKE_FOLDER, high_score))
+        {
+            printf("snake: couldn't save the high score (no SD card?)\n");
+        }
     }
 
     audio_play_tone(DEATH_TONE_HZ, DEATH_TONE_MS);
-    buzz(DEATH_BUZZ, DEATH_BUZZ_MS);
+    haptic_pulse(DEATH_BUZZ, DEATH_BUZZ_MS);
 }
 
 //Move the snake one square
@@ -418,17 +529,17 @@ static void step_snake(void)
         score++;
         hud_dirty = true;
 
-        if (base_step_ms > MIN_STEP_MS + SPEED_UP_MS)
+        if (base_step_ms > min_step_ms + speed_up_ms)
         {
-            base_step_ms -= SPEED_UP_MS;
+            base_step_ms -= speed_up_ms;
         }
         else
         {
-            base_step_ms = MIN_STEP_MS;
+            base_step_ms = min_step_ms;
         }
 
         audio_play_tone(EAT_TONE_HZ, EAT_TONE_MS);
-        buzz(EAT_BUZZ, EAT_BUZZ_MS);
+        haptic_pulse(EAT_BUZZ, EAT_BUZZ_MS);
 
         if (!place_food())
         {
@@ -442,7 +553,6 @@ static bool leave_to_menu(void)
 {
     audio_stop();
     haptic_stop();
-    buzz_ms_left = 0;
     return false;
 }
 
@@ -551,19 +661,26 @@ static void draw_box(void)
 //Setup a new round of snake (called when it's picked in the menu)
 void snake_start(void)
 {
+    //files are read once per visit, so a card edited on a PC is picked up next time
+    load_settings();
+    load_level();
+
+    int32_t saved_score;
+    if (game_high_score_load(SNAKE_FOLDER, &saved_score) && saved_score > high_score)
+    {
+        high_score = saved_score;
+    }
+
     random_mix(time_us_64());
     reset_round();
 
-    state        = SNAKE_READY;
-    box_dirty    = true;
-    buzz_ms_left = 0;
+    state     = SNAKE_READY;
+    box_dirty = true;
 }
 
 //Move snake forward one frame. Returns false to go back to the menu.
 bool snake_update(const game_input_t *in, uint32_t dt_ms)
 {
-    update_buzz(dt_ms);
-
     switch (state)
     {
         case SNAKE_READY:
