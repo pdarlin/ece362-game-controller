@@ -466,6 +466,10 @@ static void game_over(bool board_full)
     won       = board_full;
     box_dirty = true;
 
+    //feedback first: saving to the SD card below can take a while (much longer with no card)
+    audio_play_tone(DEATH_TONE_HZ, DEATH_TONE_MS);
+    haptic_death();   // long double buzz when you crash
+
     if (score > high_score)
     {
         high_score = score;
@@ -480,9 +484,6 @@ static void game_over(bool board_full)
             printf("snake: couldn't save the high score (no SD card?)\n");
         }
     }
-
-    audio_play_tone(DEATH_TONE_HZ, DEATH_TONE_MS);
-    haptic_death();   // long double buzz when you crash
 }
 
 //Move the snake one square
