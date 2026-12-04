@@ -66,3 +66,12 @@ vcpkg_installed/
 # test output & cache
 Testing/
 .cache/
+
+# PlatformIO build output
+.pio/
+
+# KiCad per-user settings, lock files and backups
+*.kicad_prl
+*.lck
+*-backups/
+fp-info-cache

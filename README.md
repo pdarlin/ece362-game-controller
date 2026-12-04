@@ -35,101 +35,100 @@ The console features a 2.8-inch SPI TFT LCD, microSD card storage, motion contro
 - Custom PCB designed using KiCad
 - Modular firmware using the Raspberry Pi Pico SDK
 
-## First Game: Snake (planned)
+## First Game: Snake
 
-Snake's code is built into the firmware, but everything that defines the game lives on the microSD card: settings, levels, title image and high score. The main menu lists the game folders it finds on the card, and picking one loads its files. Adding another game later is mostly a new folder plus a little code.
+Snake's code is built into the firmware; its level, settings and high score live on the microSD card. Without a card it still runs with a built-in bordered level and default settings.
 
-### SD card layout
+### Controls
 
-```text
-SD card
-└── snake/
-    ├── game.cfg       settings (key=value text)
-    ├── level1.txt     wall maps, editable in any text editor
-    ├── level2.txt
-    ├── hiscore.txt    written back by the game after a run
-    └── title.bin      optional 320x240 title image (raw RGB565)
-```
+| Input | Menu | Snake |
+|---|---|---|
+| Left stick | move up/down | turn (turning straight back is ignored) |
+| Tilt forward/back | | speed up / slow down |
+| A (SW104, top-right outer) | play | start, resume, play again |
+| B (SW103, top-right inner) | | pause, back to the menu |
 
-`game.cfg` example:
+SW101/SW102 (bottom-left pair) and the stick clicks are read but not used yet. There is no D-pad cross on the board.
 
-```text
-name=Snake
-start_speed_ms=150
-speed_up_ms=5
-min_speed_ms=60
-```
+### SD card
 
-Each `levelN.txt` is a 32 × 24 grid of characters (10 px squares fill the 320 × 240 screen): `#` = wall, `.` = empty, `S` = snake start.
+Format the card **FAT32** (exFAT is turned off in the firmware) and copy the contents of [`sdcard/`](sdcard/) onto it:
 
 ```text
-################################
-#..............................#
-#..........S...................#
-#.........#########............#
-...
+SD card (FAT32)
+├── snake/
+│   ├── game.cfg       settings (key=value text, # = comment)
+│   ├── level1.txt     the level, editable in any text editor
+│   └── hiscore.txt    created by the game when a high score is beaten
+└── games/             Game Boy ROMs (.gb), for the emulator (not in the menu yet)
 ```
+
+File names must be 8.3 (`level1.txt`, `TETRIS.GB`): long file names are turned off in the firmware.
+
+`game.cfg`:
+
+```text
+name=Snake            shown in the menu
+start_speed_ms=150    ms per square at the start (20-1000)
+speed_up_ms=5         how much faster per food (0-200)
+min_speed_ms=60       fastest it can get (20-1000)
+```
+
+Missing or invalid values keep the built-in ones.
+
+`level1.txt` is a 32 × 24 grid of characters (10 px squares fill the 320 × 240 screen): `#` = wall, `S` = where the head starts (the snake starts heading right, so the two squares left of `S` must be free), anything else = empty. Row 0 is always wall because it holds the score bar. If the file is missing or the start is blocked, Snake uses the built-in level.
 
 ### How it plays
 
-- **Controls:** D-pad or left stick to turn. Turning straight back into yourself is ignored.
-- **Movement:** the snake moves one square every `step_ms`, which gets shorter each time it eats.
-- **Gyro speed control:** tilting the controller forward speeds the snake up, and tilting it back slows it down. The more you tilt, the bigger the change, and holding it level keeps the normal speed. Speed always stays between `min_speed_ms` and a slowest-speed limit so it never stops or gets unplayably fast.
-- **Eating:** grow by one, score goes up, short beep and small buzz.
-- **Game over:** hitting a wall or yourself plays a low tone and a long buzz, and saves the high score if it was beaten.
-- **No SD card:** falls back to a built-in bordered level and default settings, so the game still runs.
+- **Movement:** the snake moves one square every `start_speed_ms`, which gets `speed_up_ms` shorter each time it eats (down to `min_speed_ms`).
+- **Tilt:** tilting forward speeds the snake up and tilting back slows it down; level keeps the normal speed.
+- **Eating:** grow by one, score goes up, short beep and a small buzz.
+- **Game over:** hitting a wall or yourself plays a low tone and a long buzz, and saves `hiscore.txt` if the score was beaten. The menu shows the saved high score.
 
 Only the squares that change (new head, old tail, food) are redrawn each step, so no full-screen frame buffer is needed.
 
-### Build order
+## Building and Testing
 
-1. Fix driver pins to match `pins.h`, set up the main loop in `main.c`, and add basic display drawing (fill rect + text).
-2. Snake playable with the built-in level (no SD card yet).
-3. SD card + FatFs: read `hiscore.txt` and `level1.txt`.
-4. Menu that lists the game folders on the card, plus writing `hiscore.txt` back.
-5. Extras: title image, more levels, settings from `game.cfg`.
+```sh
+pio run                              # build everything
+pio run -e proton -t upload          # flash the console (menu + Snake)
+pio run -e test_display -t upload    # screen only: colors, orientation, text
+pio run -e test_sd -t upload         # SD card only (results on the serial monitor)
+pio run -e test_input -t upload      # buttons, sticks, gyro, buzzer, motors (serial monitor)
+pio device monitor                   # serial output, 115200 baud
+```
+
+Each test program checks one part of the hardware on its own, so a problem can be traced to one part.
 
 ## Firmware Structure
 
 ```text
-firmware/
-├── include/               all headers live here
-│   ├── audio.h
-│   ├── buttons.h
-│   ├── display.h
-│   ├── game.h             game_input_t + game_init / update / draw
-│   ├── gyro.h
-│   ├── haptic.h
-│   ├── joystick.h
-│   ├── menu.h
-│   ├── pins.h             every pin number (matches the KiCad schematic)
-│   ├── snake.h
-│   ├── chardisp.h         (old lab file, unused)
-│   └── queue.h            (old lab file, unused)
-├── src/
-│   ├── main.c             currently the gyro test program
-│   ├── app/
-│   │   ├── game.c         game table + MENU <-> PLAYING screens
-│   │   └── menu.c         game picker
-│   ├── games/
-│   │   └── snake/
-│   │       └── snake.c
-│   ├── drivers/
-│   │   └── display/
-│   │       └── display.c  ILI9341: fill, rect, text
-│   ├── audio.c
-│   ├── buttons.c
-│   ├── gyro.c
-│   ├── haptic.c
-│   ├── joystick.c
-│   ├── sd/
-│   │   ├── sd_card.c/.h   SD card over SPI
-│   │   └── fatfs/         FatFs R0.15 + diskio.c glue
-│   └── game_library/      scan the card for games (header only so far)
-└── platformio.ini
+platformio.ini             build settings (sources in firmware/src)
+sdcard/                    copy its contents onto the microSD card
+firmware/src/
+├── main.c                 boot screen + 30 fps game loop (or a test program, see above)
+├── pins.h                 every pin number (matches the KiCad schematic)
+├── *.h                    all headers live here (chardisp.h and queue.h are old lab files, unused)
+├── audio.c                buzzer (PWM)
+├── buttons.c              switches + stick clicks, debounced
+├── gyro.c                 MPU-9250 over I2C0, tilt as a stick
+├── haptic.c               both vibration motors (PWM), haptic_pulse()
+├── joystick.c             both sticks (ADC)
+├── app/
+│   ├── game.c             game table + menu <-> playing
+│   ├── menu.c             game picker
+│   └── game_files.c       game.cfg / hiscore.txt on the SD card
+├── games/
+│   └── snake/snake.c
+├── drivers/display/
+│   └── display.c          ILI9341 over SPI1: init, fill, rect, text
+├── sd/
+│   ├── sd_card.c          SD card over SPI0
+│   └── fatfs/             FatFs R0.15 + diskio.c glue
+├── game_library/          scans 0:/games for .gb ROMs (not in the menu yet)
+├── emulator/              Peanut-GB + ROM loader (not hooked up yet)
+└── tests/                 the hardware test programs
 ```
-
-*Some firmware modules are still under development.*
 
 ## Development Tools
 

@@ -10,7 +10,7 @@ The ZIP references Raspberry Pi 3D models using `kicad-embed://` URLs, but conta
 
 ## Schematic status
 
-The schematic is the maintained design; the PCB is no longer used and has not been updated from it. ERC passes with no errors or warnings. Its pin assignments match `firmware/include/pins.h`:
+The schematic is the maintained design; the PCB is no longer used and has not been updated from it. ERC passes with no errors or warnings. Its pin assignments match `firmware/src/pins.h`:
 
 - The MPU-9250 is a 10-pin breakout board on header J8: VCC +3V3, GND, SCL GPIO37, SDA GPIO36, EDA/ECL not connected, AD0 GND (I2C address 0x68), INT GPIO34, nCS +3V3 (I2C mode), FSYNC GND. GPIO36/37 are I2C0. This replaces the on-board MPU-9250 (U101) that the old PCB used.
 - D-pad SW103 is on GPIO4 (it was labelled GPIO31, which was not connected to the MCU).
