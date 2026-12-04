@@ -8,8 +8,13 @@ Existing TFT symbol, footprint, and STEP assets are retained. Both `myparts` (us
 
 The ZIP references Raspberry Pi 3D models using `kicad-embed://` URLs, but contains no embedded model payloads or corresponding standalone STEP files. Those optional 3D models remain unavailable; symbol and footprint geometry is present. Original Raspberry Pi `file:///C:/rpi-pdb/...` datasheet links also remain as provenance, with no matching local datasheets supplied.
 
-## Preserved schematic/PCB differences
+## Schematic status
 
-J8 is a 10-pin MPU-9250 breakout. J7 is a four-signal microSD header. Their GPIO labels agree with `firmware/include/pins.h`, but the imported netlist leaves J8 GPIO5/6, J7 GPIO0/18/19/22, and D-pad GPIO31 disconnected from the MCU. J7 and J8 have no assigned footprints and are absent from the routed PCB. These source discrepancies are intentionally preserved. The existing TFT library also differs from its embedded schematic copy, producing a KiCad library-symbol mismatch warning.
+The schematic is the maintained design; the PCB is no longer used and has not been updated from it. ERC passes with no errors or warnings. Its pin assignments match `firmware/include/pins.h`:
 
-Do not run Update PCB from Schematic as part of this import. The routing and schematic connectivity have not been changed.
+- The MPU-9250 is a 10-pin breakout board on header J8: VCC +3V3, GND, SCL GPIO37, SDA GPIO36, EDA/ECL not connected, AD0 GND (I2C address 0x68), INT GPIO34, nCS +3V3 (I2C mode), FSYNC GND. GPIO36/37 are I2C0. This replaces the on-board MPU-9250 (U101) that the old PCB used.
+- D-pad SW103 is on GPIO4 (it was labelled GPIO31, which was not connected to the MCU).
+- The TFT backlight (LED pin) is driven from GPIO9 through R116 (1k) instead of being tied to +3V3.
+- The vibration motors, their flyback diodes and bulk capacitors run from VBUS. Two VBUS power symbols had the value `+3V3`, which silently put them on 3.3 V.
+- J7, the microSD header on the back of the TFT module, is wired to SPI0: CS GPIO22, MOSI GPIO19, MISO GPIO16, SCK GPIO18. It is excluded from the board and BOM and has to be wired by hand. MISO moved off GPIO0, which the RP2350 core sheet reserves for the optional second flash chip-select.
+- `tft_320x240.kicad_sym` was regenerated from the schematic's embedded copy, so the library and schematic symbols match.

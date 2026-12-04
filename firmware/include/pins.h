@@ -3,11 +3,11 @@
 #define PINS_H
 
 // ========================================
-// MPU-9250 Motion Sensor (I2C)
+// MPU-9250 Motion Sensor (I2C0, breakout board on header J8, AD0 low = 0x68)
 // ========================================
-#define MPU_SDA_PIN         4
-#define MPU_SCL_PIN         5
-#define MPU_INT_PIN         6
+#define MPU_SDA_PIN         36
+#define MPU_SCL_PIN         37
+#define MPU_INT_PIN         34
 
 // ========================================
 // Left Joystick (KY-023)
@@ -31,13 +31,15 @@
 #define TFT_DC_PIN          12
 #define TFT_MOSI_PIN        11
 #define TFT_SCK_PIN         10
+#define TFT_BL_PIN          9   // backlight (LED) through a 1k resistor; drive high to turn on
 
 // ========================================
-// microSD Card (SPI0)
+// microSD Card (SPI0) - header on the back of the TFT module.
+// Not routed on the PCB; wire by hand to these pins.
 // ========================================
 #define SD_CS_PIN           22
 #define SD_MOSI_PIN         19
-#define SD_MISO_PIN         0
+#define SD_MISO_PIN         16
 #define SD_SCK_PIN          18
 
 // ========================================
@@ -56,7 +58,7 @@
 // ========================================
 #define DPAD_SW1_PIN        30
 #define DPAD_SW2_PIN        29
-#define DPAD_SW3_PIN        31
+#define DPAD_SW3_PIN        4
 #define DPAD_SW4_PIN        1
 
 #endif // PINS_H
