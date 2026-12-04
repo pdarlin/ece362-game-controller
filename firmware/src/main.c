@@ -10,6 +10,7 @@
 #include <stdbool.h>
 #include "pico/stdlib.h"
 #include "tests/tests.h"
+#include "pico/stdio_uart.h" //For sending debugging information
 
 #if defined(TEST_SD)
 
@@ -111,6 +112,7 @@ static bool boot(void)
 int main(void)
 {
     stdio_init_all();
+    stdio_uart_init_full(uart0, 115200, 32, 33);   // printf on GP32 (TX) / GP33 (RX)
 
     bool gyro_ok = boot();
     game_init();
