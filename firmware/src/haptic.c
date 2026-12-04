@@ -7,16 +7,15 @@ static const uint haptic_pins[] = { HAPTIC_LEFT_PIN, HAPTIC_RIGHT_PIN };   // GP
 #define NUM_MOTORS (sizeof haptic_pins / sizeof haptic_pins[0])
 
 //Game patterns: { strength 0-100, ms }. Change these to change how each event feels.
-//Small motors may not spin up from a stop below ~40%, so each pattern starts with a short full-power kick.
+//Full strength even for the short one: a small vibration motor barely spins up in 60 ms at 40%.
 static const haptic_step_t APPLE_PATTERN[] = {
-    { 100, 20 },    // kick so the motor actually starts
-    {  60, 60 },    // short, light tap
+    { 100, 100 },   // short buzz for each apple
 };
 
 static const haptic_step_t DEATH_PATTERN[] = {
-    { 100, 250 },   // BZZT
+    { 100, 300 },   // BZZZT
     {   0, 120 },   // pause
-    { 100, 450 },   // BZZZZZT (longer, so it feels different from an apple)
+    { 100, 500 },   // BZZZZZZT (longer, so it feels different from an apple)
 };
 
 #define PATTERN_LENGTH(p)  ((uint8_t)(sizeof(p) / sizeof((p)[0])))
